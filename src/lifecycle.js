@@ -149,17 +149,63 @@ export function createRng(seedStr) {
   };
 }
 
+const DUE_TIME_TAG_RE = /\n?\[Due time:\s*(\d{2}:\d{2})\]\s*$/i;
+
+/**
+ * Extracts an embedded `[Due time: HH:MM]` tag from Google Tasks notes
+ * (since Google Tasks API discards time components from its `due` field).
+ */
+export function extractDueTimeFromNotes(rawNotes) {
+  const text = String(rawNotes || '');
+  const match = text.match(DUE_TIME_TAG_RE);
+  if (!match) {
+    return { cleanNotes: text.trim(), dueTime: '' };
+  }
+  return {
+    cleanNotes: text.replace(DUE_TIME_TAG_RE, '').trim(),
+    dueTime: match[1],
+  };
+}
+
+/**
+ * Combines user notes and optional HH:MM dueTime for Google Tasks persistence.
+ */
+export function packNotesWithDueTime(cleanNotes, dueTime) {
+  const stripped = String(cleanNotes || '').replace(DUE_TIME_TAG_RE, '').trim();
+  const timeMatch = String(dueTime || '').match(/^(\d{2}):(\d{2})$/);
+  if (!timeMatch) return stripped;
+  const tag = `[Due time: ${timeMatch[1]}:${timeMatch[2]}]`;
+  return stripped ? `${stripped}\n${tag}` : tag;
+}
+
+/**
+ * Formats an HH:MM 24-hour time string into a friendly local label (e.g. "5:30 PM").
+ */
+export function formatFriendlyTime(dueTime) {
+  const match = String(dueTime || '').match(/^(\d{2}):(\d{2})$/);
+  if (!match) return '';
+  const d = new Date(2026, 0, 1, Number(match[1]), Number(match[2]), 0, 0);
+  return d.toLocaleTimeString(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 /**
  * Parses a Google Tasks RFC 3339 date (e.g. "2026-12-15T00:00:00.000Z") or "YYYY-MM-DD"
- * as a local calendar date at local midnight so timezones never shift the due day.
+ * as a local calendar date (with optional HH:MM time) so timezones never shift the due day.
  */
-export function parseDueDateLocal(dueStr) {
+export function parseDueDateLocal(dueStr, dueTime = '') {
   if (!dueStr) return null;
   const match = String(dueStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!match) return null;
   const year = Number(match[1]);
   const month = Number(match[2]) - 1;
   const day = Number(match[3]);
+  const timeMatch = String(dueTime || '').match(/^(\d{2}):(\d{2})$/);
+  if (timeMatch) {
+    return new Date(year, month, day, Number(timeMatch[1]), Number(timeMatch[2]), 0, 0);
+  }
   return new Date(year, month, day, 0, 0, 0, 0);
 }
 
@@ -206,20 +252,24 @@ export function getReferenceDay(dayOffset = 0, baseDate = new Date()) {
 }
 
 /**
- * Computes the exact botanical lifecycle state of a task relative to a reference day.
+ * Computes the exact botanical lifecycle state of a task relative to a reference day/time.
  */
 export function evaluateTaskLifecycle(task, dayOffset = 0, baseDate = new Date()) {
+  const hasTime = Boolean(task.dueTime && /^\d{2}:\d{2}$/.test(task.dueTime));
+  const timeSuffix = hasTime ? ` · ${formatFriendlyTime(task.dueTime)}` : '';
+
   if (task.status === 'completed') {
+    const dueDate = parseDueDateLocal(task.due, task.dueTime);
     return {
       stage: STAGES.harvested,
       daysUntilDue: null,
-      dueLabel: task.due ? formatFriendlyDate(parseDueDateLocal(task.due)) : 'Completed',
+      dueLabel: dueDate ? `${formatFriendlyDate(dueDate)}${timeSuffix}` : 'Completed',
       countdownText: 'Harvested',
       urgencyScore: 1000,
     };
   }
 
-  const dueDate = parseDueDateLocal(task.due);
+  const dueDate = parseDueDateLocal(task.due, task.dueTime);
   if (!dueDate) {
     return {
       stage: STAGES.perennial,
@@ -230,9 +280,61 @@ export function evaluateTaskLifecycle(task, dayOffset = 0, baseDate = new Date()
     };
   }
 
-  const today = getReferenceDay(dayOffset, baseDate);
   const msPerDay = 24 * 60 * 60 * 1000;
-  const daysUntilDue = Math.round((dueDate.getTime() - today.getTime()) / msPerDay);
+  let daysUntilDue;
+  let countdownText;
+
+  if (hasTime) {
+    // Precise time-aware comparison (shifted by dayOffset for Time Preview)
+    const refNow = new Date(baseDate.getTime() + dayOffset * msPerDay);
+    const diffMs = dueDate.getTime() - refNow.getTime();
+    daysUntilDue = diffMs / msPerDay;
+
+    const absMin = Math.round(Math.abs(diffMs) / 60000);
+    const hrs = Math.floor(absMin / 60);
+    const mins = absMin % 60;
+    const wholeDays = Math.floor(absMin / 1440);
+    const remHrs = Math.floor((absMin % 1440) / 60);
+
+    if (diffMs >= 0) {
+      if (absMin < 1) {
+        countdownText = 'Due right now';
+      } else if (absMin < 60) {
+        countdownText = `Due in ${absMin}m`;
+      } else if (hrs < 24) {
+        countdownText = mins > 0 ? `Due in ${hrs}h ${mins}m` : `Due in ${hrs}h`;
+      } else if (wholeDays < 3) {
+        countdownText = remHrs > 0 ? `In ${wholeDays}d ${remHrs}h` : `In ${wholeDays} days`;
+      } else {
+        countdownText = `In ${Math.ceil(daysUntilDue)} days`;
+      }
+    } else {
+      if (absMin < 60) {
+        countdownText = `${Math.max(1, absMin)}m overdue`;
+      } else if (hrs < 24) {
+        countdownText = mins > 0 ? `${hrs}h ${mins}m overdue` : `${hrs}h overdue`;
+      } else if (wholeDays < 3) {
+        countdownText = remHrs > 0 ? `${wholeDays}d ${remHrs}h overdue` : `${wholeDays}d overdue`;
+      } else {
+        countdownText = `${Math.ceil(Math.abs(daysUntilDue))} days overdue`;
+      }
+    }
+  } else {
+    const today = getReferenceDay(dayOffset, baseDate);
+    daysUntilDue = Math.round((dueDate.getTime() - today.getTime()) / msPerDay);
+
+    if (daysUntilDue === 0) {
+      countdownText = 'Due today';
+    } else if (daysUntilDue === 1) {
+      countdownText = 'Due tomorrow';
+    } else if (daysUntilDue > 1) {
+      countdownText = `In ${daysUntilDue} days`;
+    } else if (daysUntilDue === -1) {
+      countdownText = '1 day overdue';
+    } else {
+      countdownText = `${Math.abs(daysUntilDue)} days overdue`;
+    }
+  }
 
   let stage;
   if (daysUntilDue > 14) {
@@ -255,23 +357,10 @@ export function evaluateTaskLifecycle(task, dayOffset = 0, baseDate = new Date()
     stage = STAGES.dead;
   }
 
-  let countdownText;
-  if (daysUntilDue === 0) {
-    countdownText = 'Due today';
-  } else if (daysUntilDue === 1) {
-    countdownText = 'Due tomorrow';
-  } else if (daysUntilDue > 1) {
-    countdownText = `In ${daysUntilDue} days`;
-  } else if (daysUntilDue === -1) {
-    countdownText = '1 day overdue';
-  } else {
-    countdownText = `${Math.abs(daysUntilDue)} days overdue`;
-  }
-
   return {
     stage,
     daysUntilDue,
-    dueLabel: formatFriendlyDate(dueDate),
+    dueLabel: `${formatFriendlyDate(dueDate)}${timeSuffix}`,
     countdownText,
     urgencyScore: daysUntilDue,
   };

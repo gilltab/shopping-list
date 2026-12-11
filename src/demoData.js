@@ -27,6 +27,7 @@ export function buildFreshDemoData() {
       title: 'Pick up fresh groceries & farmers market produce',
       notes: 'Honeycrisp apples, sourdough loaf, oat milk, spinach, and free-range eggs.',
       due: dueOffset(0),
+      dueTime: '23:55',
       status: 'needsAction',
     },
     {
@@ -34,8 +35,9 @@ export function buildFreshDemoData() {
       listId: 'demo-home',
       listTitle: 'Home & Life',
       title: 'Pay electricity & internet bill',
-      notes: 'Auto-pay confirmation email check before midnight.',
+      notes: 'Auto-pay confirmation email check before deadline.',
       due: dueOffset(1),
+      dueTime: '17:00',
       status: 'needsAction',
     },
     {
@@ -45,6 +47,7 @@ export function buildFreshDemoData() {
       title: 'Order birthday gift & wrapping paper',
       notes: 'Check express shipping cutoff so it arrives before the weekend.',
       due: dueOffset(2),
+      dueTime: '14:00',
       status: 'needsAction',
     },
     {
@@ -126,6 +129,18 @@ export function buildFreshDemoData() {
       title: 'Buy fresh basil & cherry tomatoes',
       notes: 'Picked up at the market this morning!',
       due: dueOffset(0),
+      dueTime: '11:00',
+      status: 'completed',
+      completed: new Date().toISOString(),
+    },
+    {
+      id: 'demo-t-harvested-2',
+      listId: 'demo-home',
+      listTitle: 'Home & Life',
+      title: 'Water patio herb pots & tidy porch',
+      notes: 'Mint, rosemary, and thyme are thriving.',
+      due: dueOffset(-1),
+      dueTime: '09:00',
       status: 'completed',
       completed: new Date().toISOString(),
     },
@@ -175,7 +190,7 @@ export class DemoOrchardStore {
     return structuredClone(this.data);
   }
 
-  createTask(listId, { title, notes = '', due = null }) {
+  createTask(listId, { title, notes = '', due = null, dueTime = '' }) {
     const list = this.data.lists.find((l) => l.id === listId) || this.data.lists[0];
     const task = {
       id: `demo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -184,6 +199,7 @@ export class DemoOrchardStore {
       title: title.trim(),
       notes: (notes || '').trim(),
       due: due || null,
+      dueTime: due ? dueTime || '' : '',
       status: 'needsAction',
       completed: null,
       updated: new Date().toISOString(),
@@ -202,13 +218,21 @@ export class DemoOrchardStore {
       this.data.lists.find((l) => l.id === current.listId) ||
       this.data.lists[0];
 
+    const nextDue = updates.due !== undefined ? updates.due || null : current.due;
+    const nextDueTime = !nextDue
+      ? ''
+      : updates.dueTime !== undefined
+        ? updates.dueTime || ''
+        : current.dueTime || '';
+
     const updated = {
       ...current,
       listId: targetList.id,
       listTitle: targetList.title,
       title: updates.title !== undefined ? updates.title.trim() : current.title,
       notes: updates.notes !== undefined ? updates.notes : current.notes,
-      due: updates.due !== undefined ? updates.due || null : current.due,
+      due: nextDue,
+      dueTime: nextDueTime,
       status: updates.status !== undefined ? updates.status : current.status,
       completed:
         updates.status === 'completed'

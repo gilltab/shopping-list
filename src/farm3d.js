@@ -138,8 +138,20 @@ export class OrchardFarm3D {
 
     this.treeEntries = []; // { task, life, group, hitMeshes, canopyGroup, hoverRing, basePos, animatedFlies, animatedLeaves, animatedSparkles, ripeRing, labelEl }
     this.treesRoot = null;
+    this.bunniesRoot = null;
+    this.bunnies = [];
     this.clouds = [];
     this.pollenPoints = null;
+    this.starsPoints = null;
+    this.skyMesh = null;
+    this.sunMesh = null;
+    this.hemiLight = null;
+    this.sunLight = null;
+    this.rimLight = null;
+    this.barnWindowMat = null;
+    this.skyMode = 'day'; // 'day' | 'sunset' | 'night' | 'live'
+    this.resizeObserver = null;
+    this.lastFrameTime = 0;
 
     this.selectedTaskId = null;
     this.hoveredEntry = null;
@@ -248,9 +260,17 @@ export class OrchardFarm3D {
     this.treesRoot = new THREE.Group();
     this.scene.add(this.treesRoot);
 
+    this.bunniesRoot = new THREE.Group();
+    this.scene.add(this.bunniesRoot);
+
     this._bindPointerEvents();
     window.addEventListener('resize', this._boundResize);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.canvasHost);
+    }
     this.resize();
+    this.setSkyMode(this.skyMode);
 
     this.ready = true;
     this._startLoop();
@@ -322,64 +342,175 @@ export class OrchardFarm3D {
 
     // Procedural sunlit sky dome
     const skyGeo = new THREE.SphereGeometry(125, 24, 16);
-    const posAttr = skyGeo.attributes.position;
-    const colors = [];
-    const topColor = new THREE.Color(0x78b7e6);
-    const midColor = new THREE.Color(0xcde4f2);
-    const horizonColor = new THREE.Color(0xf8efd8);
-    const tmp = new THREE.Color();
-
-    for (let i = 0; i < posAttr.count; i++) {
-      const y = posAttr.getY(i);
-      const t = clamp((y + 12) / 110, 0, 1);
-      if (t < 0.32) {
-        tmp.lerpColors(horizonColor, midColor, t / 0.32);
-      } else {
-        tmp.lerpColors(midColor, topColor, (t - 0.32) / 0.68);
-      }
-      colors.push(tmp.r, tmp.g, tmp.b);
-    }
-    skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     const skyMat = new THREE.MeshBasicMaterial({
       vertexColors: true,
       side: THREE.BackSide,
       fog: false,
     });
-    this.scene.add(new THREE.Mesh(skyGeo, skyMat));
+    this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
+    this.scene.add(this.skyMesh);
 
-    // Warm sun disc in the sky
-    const sunMesh = new THREE.Mesh(
-      new THREE.CircleGeometry(7.5, 24),
+    // Warm sun / moon disc in the sky
+    this.sunMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(7.2, 24),
       new THREE.MeshBasicMaterial({ color: 0xfff7dc, fog: false })
     );
-    sunMesh.position.set(42, 54, -48);
-    sunMesh.lookAt(0, 0, 0);
-    this.scene.add(sunMesh);
+    this.sunMesh.position.set(42, 54, -48);
+    this.sunMesh.lookAt(0, 0, 0);
+    this.scene.add(this.sunMesh);
+
+    // Twinkling stars for moonlit night mode
+    const starCount = 160;
+    const starPos = new Float32Array(starCount * 3);
+    const starRng = createRng('orchard-stars');
+    for (let i = 0; i < starCount; i++) {
+      const theta = starRng() * Math.PI * 2;
+      const phi = 0.1 + starRng() * (Math.PI * 0.36);
+      const r = 116;
+      starPos[i * 3] = Math.sin(phi) * Math.cos(theta) * r;
+      starPos[i * 3 + 1] = Math.cos(phi) * r;
+      starPos[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * r;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    this.starsPoints = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({ color: 0xfff8e0, size: 0.75, transparent: true, opacity: 0, fog: false })
+    );
+    this.scene.add(this.starsPoints);
 
     // Hemisphere sky-ground bounce
-    const hemi = new THREE.HemisphereLight(0xddf0ff, 0x6f8b49, 0.96);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(0xddf0ff, 0x6f8b49, 0.96);
+    this.scene.add(this.hemiLight);
 
     // Main sunlit directional light with crisp soft shadows
-    const sunLight = new THREE.DirectionalLight(0xfff3d4, 1.85);
-    sunLight.position.set(22, 34, 18);
-    sunLight.castShadow = true;
-    sunLight.shadow.mapSize.width = 2048;
-    sunLight.shadow.mapSize.height = 2048;
-    sunLight.shadow.camera.near = 6;
-    sunLight.shadow.camera.far = 90;
+    this.sunLight = new THREE.DirectionalLight(0xfff3d4, 1.85);
+    this.sunLight.position.set(22, 34, 18);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.width = 2048;
+    this.sunLight.shadow.mapSize.height = 2048;
+    this.sunLight.shadow.camera.near = 6;
+    this.sunLight.shadow.camera.far = 90;
     const d = 29;
-    sunLight.shadow.camera.left = -d;
-    sunLight.shadow.camera.right = d;
-    sunLight.shadow.camera.top = d;
-    sunLight.shadow.camera.bottom = -d;
-    sunLight.shadow.bias = -0.0004;
-    this.scene.add(sunLight);
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.0004;
+    this.scene.add(this.sunLight);
 
     // Warm fill rim light from opposite side
-    const rimLight = new THREE.DirectionalLight(0xffdfad, 0.42);
-    rimLight.position.set(-20, 12, -22);
-    this.scene.add(rimLight);
+    this.rimLight = new THREE.DirectionalLight(0xffdfad, 0.42);
+    this.rimLight.position.set(-20, 12, -22);
+    this.scene.add(this.rimLight);
+  }
+
+  _paintSkyDome(topHex, midHex, horizonHex) {
+    if (!this.skyMesh) return;
+    const THREE = this.THREE;
+    const geo = this.skyMesh.geometry;
+    const posAttr = geo.attributes.position;
+    const colors = new Float32Array(posAttr.count * 3);
+    const topColor = new THREE.Color(topHex);
+    const midColor = new THREE.Color(midHex);
+    const horizonColor = new THREE.Color(horizonHex);
+    const tmp = new THREE.Color();
+
+    for (let i = 0; i < posAttr.count; i++) {
+      const y = posAttr.getY(i);
+      const t = clamp((y + 12) / 110, 0, 1);
+      if (t < 0.34) {
+        tmp.lerpColors(horizonColor, midColor, t / 0.34);
+      } else {
+        tmp.lerpColors(midColor, topColor, (t - 0.34) / 0.66);
+      }
+      colors[i * 3] = tmp.r;
+      colors[i * 3 + 1] = tmp.g;
+      colors[i * 3 + 2] = tmp.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.attributes.color.needsUpdate = true;
+  }
+
+  setSkyMode(mode = 'day') {
+    this.skyMode = mode;
+    if (!this.scene || !this.THREE) return;
+
+    let effective = mode;
+    if (mode === 'live') {
+      const hr = new Date().getHours();
+      if (hr >= 6 && hr < 17) effective = 'day';
+      else if (hr >= 17 && hr < 20) effective = 'sunset';
+      else effective = 'night';
+    }
+
+    const presets = {
+      day: {
+        sky: [0x78b7e6, 0xcde4f2, 0xf8efd8],
+        fog: 0xebe6d6,
+        sunColor: 0xfff3d4,
+        sunIntensity: 1.85,
+        sunPos: [22, 34, 18],
+        discColor: 0xfff7dc,
+        discPos: [42, 54, -48],
+        hemiSky: 0xddf0ff,
+        hemiGround: 0x6f8b49,
+        hemiIntensity: 0.96,
+        rimColor: 0xffdfad,
+        rimIntensity: 0.42,
+        starsOpacity: 0,
+        barnGlow: 0.35,
+      },
+      sunset: {
+        sky: [0x4c5f94, 0xd88c72, 0xf8ca8e],
+        fog: 0xe8b992,
+        sunColor: 0xffb36b,
+        sunIntensity: 1.75,
+        sunPos: [-28, 16, -20],
+        discColor: 0xffcf7d,
+        discPos: [-48, 22, -52],
+        hemiSky: 0xffcfa1,
+        hemiGround: 0x69553e,
+        hemiIntensity: 0.85,
+        rimColor: 0xff9a62,
+        rimIntensity: 0.55,
+        starsOpacity: 0.25,
+        barnGlow: 0.9,
+      },
+      night: {
+        sky: [0x15223d, 0x24385c, 0x3b4f6e],
+        fog: 0x26354f,
+        sunColor: 0xb9d5ff,
+        sunIntensity: 1.05,
+        sunPos: [20, 30, 14],
+        discColor: 0xf4f7ff,
+        discPos: [36, 46, -50],
+        hemiSky: 0x6b89bd,
+        hemiGround: 0x2d3f34,
+        hemiIntensity: 0.78,
+        rimColor: 0x99b7e8,
+        rimIntensity: 0.38,
+        starsOpacity: 0.88,
+        barnGlow: 1.45,
+      },
+    };
+
+    const p = presets[effective] || presets.day;
+    this._paintSkyDome(p.sky[0], p.sky[1], p.sky[2]);
+    this.scene.fog.color.setHex(p.fog);
+    this.sunLight.color.setHex(p.sunColor);
+    this.sunLight.intensity = p.sunIntensity;
+    this.sunLight.position.set(...p.sunPos);
+    this.sunMesh.material.color.setHex(p.discColor);
+    this.sunMesh.position.set(...p.discPos);
+    this.sunMesh.lookAt(0, 0, 0);
+    this.hemiLight.color.setHex(p.hemiSky);
+    this.hemiLight.groundColor.setHex(p.hemiGround);
+    this.hemiLight.intensity = p.hemiIntensity;
+    this.rimLight.color.setHex(p.rimColor);
+    this.rimLight.intensity = p.rimIntensity;
+    if (this.starsPoints) this.starsPoints.material.opacity = p.starsOpacity;
+    if (this.barnWindowMat) this.barnWindowMat.emissiveIntensity = p.barnGlow;
   }
 
   _buildFarmWorld() {
@@ -575,6 +706,7 @@ export class OrchardFarm3D {
       emissiveIntensity: 0.35,
       roughness: 0.4,
     });
+    this.barnWindowMat = windowGlow;
 
     // Main body
     const body = new THREE.Mesh(new THREE.BoxGeometry(4.8, 3.1, 3.8), redWall);
@@ -1361,6 +1493,235 @@ export class OrchardFarm3D {
     }
   }
 
+  /**
+   * Scales the hopping 3D bunny population directly with the number of harvested trees!
+   * 0 harvested -> 0 bunnies; each harvested tree adds another bunny hopping around the orchard (up to 18).
+   */
+  syncBunnies(harvestedCount) {
+    if (!this.ready || !this.bunniesRoot) return;
+    const targetCount = clamp(Number(harvestedCount) || 0, 0, 18);
+
+    // Remove excess bunnies if user replanted/un-harvested trees
+    while (this.bunnies.length > targetCount) {
+      const removed = this.bunnies.pop();
+      this.bunniesRoot.remove(removed.group);
+    }
+
+    // Spawn adorable new bunnies as more trees are harvested
+    while (this.bunnies.length < targetCount) {
+      const idx = this.bunnies.length;
+      const bunny = this._createBunny(idx);
+      this.bunnies.push(bunny);
+      this.bunniesRoot.add(bunny.group);
+    }
+  }
+
+  _pickBunnySpot(rng) {
+    // Pick an open meadow spot inside the fence, avoiding tree trunks
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const x = (rng() - 0.5) * 26;
+      const z = (rng() - 0.5) * 22 + 1.2;
+      const tooCloseToBarn = x < -9 && z < -9.5;
+      if (tooCloseToBarn) continue;
+      const hitsTree = this.treeEntries.some(
+        (e) => Math.hypot(e.group.position.x - x, e.group.position.z - z) < 1.85
+      );
+      if (!hitsTree) return { x, z };
+    }
+    return { x: (rng() - 0.5) * 14, z: 9 + (rng() - 0.5) * 4 };
+  }
+
+  _createBunny(index) {
+    const THREE = this.THREE;
+    const rng = createRng(`orchard-bunny-${index}`);
+    const coats = [0xfcf7ef, 0xd4a476, 0x9b7252, 0xcac5bd, 0xe4b887, 0xf2e6d5];
+    const furMat = new THREE.MeshStandardMaterial({
+      color: coats[index % coats.length],
+      roughness: 0.88,
+      flatShading: true,
+    });
+    const whiteMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.85,
+      flatShading: true,
+    });
+    const pinkMat = new THREE.MeshStandardMaterial({
+      color: 0xf4b2bc,
+      roughness: 0.72,
+    });
+    const eyeMat = new THREE.MeshStandardMaterial({
+      color: 0x1c1714,
+      roughness: 0.2,
+    });
+
+    const group = new THREE.Group();
+    const bodyRig = new THREE.Group();
+    group.add(bodyRig);
+
+    const scale = 0.92 + rng() * 0.26;
+    bodyRig.scale.setScalar(scale);
+
+    // Plump oval body
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 10, 8), furMat);
+    body.scale.set(0.95, 0.88, 1.24);
+    body.position.set(0, 0.3, 0);
+    body.castShadow = true;
+    bodyRig.add(body);
+
+    // Fluffy white cotton tail
+    const tail = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), whiteMat);
+    tail.position.set(0, 0.28, -0.39);
+    tail.castShadow = true;
+    bodyRig.add(tail);
+
+    // Head group (bobs & nibbles)
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 0.48, 0.28);
+    bodyRig.add(headGroup);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 8), furMat);
+    head.scale.set(0.95, 0.92, 1.08);
+    head.castShadow = true;
+    headGroup.add(head);
+
+    // Glossy eyes & pink nose
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 5), eyeMat);
+      eye.position.set(side * 0.125, 0.045, 0.145);
+      headGroup.add(eye);
+    }
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 5), pinkMat);
+    nose.position.set(0, -0.015, 0.22);
+    headGroup.add(nose);
+
+    // Tall perky ears with pink inner highlight
+    const earGeo = new THREE.SphereGeometry(0.068, 7, 6);
+    const innerEarGeo = new THREE.SphereGeometry(0.04, 6, 5);
+    const ears = [];
+    for (const side of [-1, 1]) {
+      const earPivot = new THREE.Group();
+      earPivot.position.set(side * 0.09, 0.16, -0.02);
+      const ear = new THREE.Mesh(earGeo, furMat);
+      ear.scale.set(0.75, 2.75, 0.55);
+      ear.position.y = 0.18;
+      ear.castShadow = true;
+      earPivot.add(ear);
+
+      const inner = new THREE.Mesh(innerEarGeo, pinkMat);
+      inner.scale.set(0.65, 2.2, 0.45);
+      inner.position.set(0, 0.17, 0.026);
+      earPivot.add(inner);
+
+      const floppy = index % 4 === 2 && side === 1;
+      earPivot.rotation.z = side * (floppy ? -0.46 : -0.14);
+      earPivot.rotation.x = floppy ? 0.22 : -0.08;
+      headGroup.add(earPivot);
+      ears.push(earPivot);
+    }
+
+    // Little paws
+    const pawGeo = new THREE.SphereGeometry(0.075, 6, 5);
+    for (const side of [-1, 1]) {
+      const frontPaw = new THREE.Mesh(pawGeo, furMat);
+      frontPaw.scale.set(0.85, 0.65, 1.15);
+      frontPaw.position.set(side * 0.13, 0.08, 0.22);
+      bodyRig.add(frontPaw);
+
+      const hindPaw = new THREE.Mesh(pawGeo, furMat);
+      hindPaw.scale.set(0.95, 0.65, 1.55);
+      hindPaw.position.set(side * 0.17, 0.08, -0.14);
+      bodyRig.add(hindPaw);
+    }
+
+    const start = this._pickBunnySpot(rng);
+    const groundY = getTerrainHeight(start.x, start.z, 17.5);
+    group.position.set(start.x, groundY, start.z);
+    group.rotation.y = rng() * Math.PI * 2;
+
+    const target = this._pickBunnySpot(rng);
+    return {
+      group,
+      bodyRig,
+      headGroup,
+      ears,
+      rng,
+      state: index % 2 === 0 ? 'hopping' : 'idle',
+      timer: 0.4 + rng() * 1.6,
+      hopProgress: rng(),
+      hopDuration: 0.46 + rng() * 0.14,
+      hopHeight: 0.48 + rng() * 0.22,
+      speed: 2.1 + rng() * 0.85,
+      targetX: target.x,
+      targetZ: target.z,
+      phase: rng() * Math.PI * 2,
+    };
+  }
+
+  _updateBunnies(dt, elapsed) {
+    if (!this.bunnies.length) return;
+    const stepDt = Math.min(dt, 0.05);
+
+    for (const b of this.bunnies) {
+      if (b.state === 'idle') {
+        b.timer -= stepDt;
+        // Cute meadow grazing head bob & ear wiggle
+        b.bodyRig.position.y = 0;
+        b.bodyRig.rotation.x = 0.08 + Math.sin(elapsed * 4.5 + b.phase) * 0.07;
+        b.headGroup.rotation.x = 0.24 + Math.sin(elapsed * 6.5 + b.phase) * 0.12;
+        b.ears[0].rotation.x = -0.08 + Math.sin(elapsed * 5 + b.phase) * 0.09;
+
+        if (b.timer <= 0) {
+          const next = this._pickBunnySpot(b.rng);
+          b.targetX = next.x;
+          b.targetZ = next.z;
+          b.state = 'hopping';
+          b.hopProgress = 0;
+        }
+      } else {
+        const dx = b.targetX - b.group.position.x;
+        const dz = b.targetZ - b.group.position.z;
+        const dist = Math.hypot(dx, dz);
+
+        if (dist < 0.45) {
+          b.state = 'idle';
+          b.timer = 1.1 + b.rng() * 2.4;
+          b.bodyRig.position.y = 0;
+          b.bodyRig.rotation.x = 0;
+          continue;
+        }
+
+        // Smoothly turn toward hop direction
+        const desiredYaw = Math.atan2(dx, dz);
+        let diff = desiredYaw - b.group.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        b.group.rotation.y += diff * Math.min(1, stepDt * 7.5);
+
+        // Parabolic hop cycle
+        b.hopProgress += stepDt / b.hopDuration;
+        if (b.hopProgress >= 1) {
+          b.hopProgress -= 1;
+        }
+        const arc = Math.sin(b.hopProgress * Math.PI);
+        const moveScale = 0.35 + arc * 0.95;
+
+        const nextX = b.group.position.x + (dx / dist) * b.speed * moveScale * stepDt;
+        const nextZ = b.group.position.z + (dz / dist) * b.speed * moveScale * stepDt;
+        const clampedX = clamp(nextX, -15.4, 15.4);
+        const clampedZ = clamp(nextZ, -13.2, 13.4);
+        const gy = getTerrainHeight(clampedX, clampedZ, 17.5);
+
+        b.group.position.set(clampedX, gy, clampedZ);
+        b.bodyRig.position.y = arc * b.hopHeight;
+        // Tilt slightly up on takeoff, forward on landing
+        b.bodyRig.rotation.x = (b.hopProgress - 0.5) * 0.46;
+        b.headGroup.rotation.x = -0.05;
+        b.ears[0].rotation.x = -0.25 * arc;
+        b.ears[1].rotation.x = -0.25 * arc;
+      }
+    }
+  }
+
   selectTask(taskId) {
     this.selectedTaskId = taskId || null;
     this._refreshRingVisuals();
@@ -1629,6 +1990,8 @@ export class OrchardFarm3D {
       this.rafId = requestAnimationFrame(tick);
 
       const elapsed = this.clock.getElapsedTime();
+      const dt = this.lastFrameTime ? Math.max(0.001, elapsed - this.lastFrameTime) : 0.016;
+      this.lastFrameTime = elapsed;
 
       // Smooth camera fly-to animation
       if (this.camAnim) {
@@ -1702,6 +2065,8 @@ export class OrchardFarm3D {
       if (this.pollenPoints) {
         this.pollenPoints.rotation.y = elapsed * 0.015;
       }
+
+      this._updateBunnies(dt, elapsed);
 
       this.renderer.render(this.scene, this.camera);
       this._updateLabelsProjection();

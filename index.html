@@ -184,9 +184,31 @@
             <!-- Hover Tooltip -->
             <div class="farm3d-tooltip" id="farm3dTooltip" hidden></div>
 
-            <!-- Top-left Navigation Hint -->
+            <!-- Top-left Live Clock, Bunny Counter & Navigation Hint -->
+            <div class="farm3d-hud-left">
+              <div class="farm3d-clock-pill" id="farm3dClockPill" aria-label="Current local time">
+                <span class="clock-time" id="farmClockTime">--:--</span>
+                <span class="clock-divider" aria-hidden="true">·</span>
+                <span class="clock-date" id="farmClockDate">---</span>
+                <button
+                  type="button"
+                  class="clock-sky-btn"
+                  id="btnSkyMode"
+                  title="Switch farm time-of-day lighting (Day / Sunset / Moonlit / Live)"
+                >
+                  ☀️ Day
+                </button>
+              </div>
+              <div class="farm3d-subhud-row">
+                <span class="farm3d-bunny-pill" id="farmBunnyPill" title="Harvest more trees to welcome more bunnies!">
+                  🐇 <span id="farmBunnyCount">0</span> bunnies
+                </span>
+              </div>
+            </div>
+
+            <!-- Bottom-right Navigation Hint -->
             <div class="farm3d-hint-pill" aria-hidden="true">
-              Drag to rotate · Scroll to zoom · Right-drag to pan · Click any tree
+              Drag to rotate · Scroll to zoom · Right-drag to pan
             </div>
 
             <!-- Top-right Camera & Display Controls -->
@@ -201,6 +223,9 @@
               </button>
               <button type="button" class="farm-ctrl-btn" id="btnCamReset" title="Reset camera view">
                 🎯 Reset
+              </button>
+              <button type="button" class="farm-ctrl-btn" id="btnCamFullscreen" title="Toggle full screen (F)" aria-pressed="false">
+                ⛶ Full Screen
               </button>
             </div>
 
@@ -268,15 +293,20 @@
               />
             </div>
 
+            <div class="field">
+              <label for="taskListSelect">Task list</label>
+              <select id="taskListSelect"></select>
+            </div>
+
             <div class="field-row">
               <div class="field">
-                <label for="taskListSelect">Task list</label>
-                <select id="taskListSelect"></select>
+                <label for="taskDueInput">Deadline date</label>
+                <input type="date" id="taskDueInput" />
               </div>
 
               <div class="field">
-                <label for="taskDueInput">Deadline</label>
-                <input type="date" id="taskDueInput" />
+                <label for="taskDueTimeInput">Deadline time <span class="label-opt">(optional)</span></label>
+                <input type="time" id="taskDueTimeInput" />
               </div>
             </div>
 
@@ -286,6 +316,14 @@
               <button type="button" class="chip-btn" data-quick-days="3">+3 days</button>
               <button type="button" class="chip-btn" data-quick-days="7">+1 week</button>
               <button type="button" class="chip-btn" data-quick-days="clear">No deadline</button>
+            </div>
+
+            <div class="quick-dates" aria-label="Quick time shortcuts">
+              <button type="button" class="chip-btn chip-time" data-quick-time="09:00">9:00 AM</button>
+              <button type="button" class="chip-btn chip-time" data-quick-time="12:00">12:00 PM</button>
+              <button type="button" class="chip-btn chip-time" data-quick-time="17:00">5:00 PM</button>
+              <button type="button" class="chip-btn chip-time" data-quick-time="23:59">11:59 PM</button>
+              <button type="button" class="chip-btn chip-time" data-quick-time="clear">Clear time</button>
             </div>
 
             <div class="field">

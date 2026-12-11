@@ -1,4 +1,5 @@
 import { CONFIG } from './config.js';
+import { extractDueTimeFromNotes, packNotesWithDueTime } from './lifecycle.js';
 
 const TASKS_API_BASE = 'https://tasks.googleapis.com/tasks/v1';
 
@@ -239,13 +240,15 @@ export class GoogleTasksClient {
         for (const item of data.items) {
           if (item.deleted) continue;
           if (!item.title || !item.title.trim()) continue;
+          const { cleanNotes, dueTime } = extractDueTimeFromNotes(item.notes || '');
           tasks.push({
             id: item.id,
             listId,
             listTitle,
             title: item.title,
-            notes: item.notes || '',
+            notes: cleanNotes,
             due: item.due || null,
+            dueTime: item.due ? dueTime : '',
             status: item.status === 'completed' ? 'completed' : 'needsAction',
             completed: item.completed || null,
             updated: item.updated || null,
@@ -267,9 +270,10 @@ export class GoogleTasksClient {
     return { lists, tasks };
   }
 
-  async createTask(listId, { title, notes = '', due = null }) {
+  async createTask(listId, { title, notes = '', due = null, dueTime = '' }) {
     const body = { title: title.trim() };
-    if (notes && notes.trim()) body.notes = notes.trim();
+    const packedNotes = packNotesWithDueTime(notes, due ? dueTime : '');
+    if (packedNotes) body.notes = packedNotes;
     if (due) body.due = due;
 
     const item = await this._apiFetch(`/lists/${encodeURIComponent(listId)}/tasks`, {
@@ -277,12 +281,14 @@ export class GoogleTasksClient {
       body: JSON.stringify(body),
     });
 
+    const parsed = extractDueTimeFromNotes(item.notes || '');
     return {
       id: item.id,
       listId,
       title: item.title,
-      notes: item.notes || '',
+      notes: parsed.cleanNotes,
       due: item.due || null,
+      dueTime: item.due ? parsed.dueTime : '',
       status: item.status === 'completed' ? 'completed' : 'needsAction',
       completed: item.completed || null,
       updated: item.updated || null,
@@ -292,7 +298,13 @@ export class GoogleTasksClient {
   async updateTask(listId, taskId, updates) {
     const body = {};
     if (updates.title !== undefined) body.title = updates.title.trim();
-    if (updates.notes !== undefined) body.notes = updates.notes;
+    if (updates.notes !== undefined || updates.dueTime !== undefined) {
+      const effectiveDue = updates.due !== undefined ? updates.due : true;
+      body.notes = packNotesWithDueTime(
+        updates.notes !== undefined ? updates.notes : '',
+        effectiveDue ? updates.dueTime || '' : ''
+      );
+    }
     if (updates.due !== undefined) body.due = updates.due || null;
     if (updates.status !== undefined) {
       body.status = updates.status;
@@ -309,12 +321,14 @@ export class GoogleTasksClient {
       }
     );
 
+    const parsed = extractDueTimeFromNotes(item.notes || '');
     return {
       id: item.id,
       listId,
       title: item.title,
-      notes: item.notes || '',
+      notes: parsed.cleanNotes,
       due: item.due || null,
+      dueTime: item.due ? parsed.dueTime : '',
       status: item.status === 'completed' ? 'completed' : 'needsAction',
       completed: item.completed || null,
       updated: item.updated || null,

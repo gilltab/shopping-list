@@ -32,6 +32,8 @@ const state = {
   editingTask: null,
   recentlyHarvestedId: null,
   selected3DTaskId: null,
+  skyMode: 'day', // 'day' | 'sunset' | 'night' | 'live'
+  pseudoFullscreen: false,
 };
 
 // DOM references
@@ -56,16 +58,23 @@ const el = {
   timeOffsetSlider: document.getElementById('timeOffsetSlider'),
   btnResetTime: document.getElementById('btnResetTime'),
   farm3dSection: document.getElementById('farm3dSection'),
+  farm3dStage: document.getElementById('farm3dStage'),
   farm3dCanvasHost: document.getElementById('farm3dCanvasHost'),
   farm3dLabelsLayer: document.getElementById('farm3dLabelsLayer'),
   farm3dTooltip: document.getElementById('farm3dTooltip'),
   farm3dInspector: document.getElementById('farm3dInspector'),
   farm3dFallback: document.getElementById('farm3dFallback'),
+  farmClockTime: document.getElementById('farmClockTime'),
+  farmClockDate: document.getElementById('farmClockDate'),
+  btnSkyMode: document.getElementById('btnSkyMode'),
+  farmBunnyCount: document.getElementById('farmBunnyCount'),
+  farmBunnyPill: document.getElementById('farmBunnyPill'),
   btnCamZoomIn: document.getElementById('btnCamZoomIn'),
   btnCamZoomOut: document.getElementById('btnCamZoomOut'),
   btnCamOrbit: document.getElementById('btnCamOrbit'),
   btnCamLabels: document.getElementById('btnCamLabels'),
   btnCamReset: document.getElementById('btnCamReset'),
+  btnCamFullscreen: document.getElementById('btnCamFullscreen'),
   orchardGrid: document.getElementById('orchardGrid'),
 
   // Task modal
@@ -76,6 +85,7 @@ const el = {
   taskTitleInput: document.getElementById('taskTitleInput'),
   taskListSelect: document.getElementById('taskListSelect'),
   taskDueInput: document.getElementById('taskDueInput'),
+  taskDueTimeInput: document.getElementById('taskDueTimeInput'),
   taskNotesInput: document.getElementById('taskNotesInput'),
   modalTreePreview: document.getElementById('modalTreePreview'),
   modalStageBadge: document.getElementById('modalStageBadge'),
@@ -256,14 +266,109 @@ function render3DInspector(selection) {
 
 function renderOrchard() {
   const items = getFilteredAndSortedTasks();
+  const scoped = getScopedTasksByList();
+  const harvestedCount = scoped.filter((t) => t.status === 'completed').length;
+
+  if (el.farmBunnyCount && el.farmBunnyPill) {
+    el.farmBunnyCount.textContent = String(harvestedCount);
+    el.farmBunnyPill.innerHTML = `🐇 <span id="farmBunnyCount">${harvestedCount}</span> ${
+      harvestedCount === 1 ? 'bunny' : 'bunnies'
+    }`;
+    el.farmBunnyCount = document.getElementById('farmBunnyCount');
+  }
+
   if (farm3d.ready) {
     farm3d.syncTasks(items);
+    farm3d.syncBunnies(harvestedCount);
     if (state.selected3DTaskId) {
       const match = items.find((i) => i.task.id === state.selected3DTaskId);
       render3DInspector(match || null);
     }
   }
   renderOrchardGrid(items);
+}
+
+/* ==========================================================================
+   Live Clock, Sky Lighting & Fullscreen Mode
+   ========================================================================== */
+const SKY_MODES = [
+  { id: 'day', label: '☀️ Day' },
+  { id: 'sunset', label: '🌇 Sunset' },
+  { id: 'night', label: '🌙 Moonlit' },
+  { id: 'live', label: '🕒 Live Sky' },
+];
+
+function updateClockDisplay() {
+  const now = new Date();
+  if (el.farmClockTime) {
+    el.farmClockTime.textContent = now.toLocaleTimeString(undefined, {
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  }
+  if (el.farmClockDate) {
+    el.farmClockDate.textContent = now.toLocaleDateString(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    });
+  }
+}
+
+function isFullscreenActive() {
+  return Boolean(
+    document.fullscreenElement === el.farm3dStage ||
+      document.webkitFullscreenElement === el.farm3dStage ||
+      state.pseudoFullscreen
+  );
+}
+
+function syncFullscreenButton() {
+  const active = isFullscreenActive();
+  if (el.btnCamFullscreen) {
+    el.btnCamFullscreen.textContent = active ? '✕ Exit Full Screen' : '⛶ Full Screen';
+    el.btnCamFullscreen.classList.toggle('active', active);
+    el.btnCamFullscreen.setAttribute('aria-pressed', String(active));
+  }
+  el.farm3dStage.classList.toggle('is-pseudo-fullscreen', state.pseudoFullscreen);
+  document.body.style.overflow = state.pseudoFullscreen ? 'hidden' : '';
+  setTimeout(() => farm3d.resize(), 40);
+  setTimeout(() => farm3d.resize(), 200);
+}
+
+async function toggleFullscreen() {
+  if (isFullscreenActive()) {
+    state.pseudoFullscreen = false;
+    syncFullscreenButton();
+    if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    } else if (document.webkitFullscreenElement && document.webkitExitFullscreen) {
+      document.webkitExitFullscreen();
+    }
+    return;
+  }
+
+  // Immediately expand full-viewport so UI is responsive even when native Fullscreen stalls
+  state.pseudoFullscreen = true;
+  syncFullscreenButton();
+
+  // Also request native Fullscreen API when supported (clears pseudo flag once native takes over)
+  try {
+    if (document.fullscreenEnabled !== false && el.farm3dStage.requestFullscreen) {
+      await Promise.race([
+        el.farm3dStage.requestFullscreen(),
+        new Promise((r) => setTimeout(r, 180)),
+      ]);
+      if (document.fullscreenElement === el.farm3dStage) {
+        state.pseudoFullscreen = false;
+        syncFullscreenButton();
+      }
+    } else if (el.farm3dStage.webkitRequestFullscreen) {
+      el.farm3dStage.webkitRequestFullscreen();
+    }
+  } catch {
+    // Keep pseudoFullscreen active cleanly
+  }
 }
 
 function renderConnectionUI() {
@@ -630,7 +735,7 @@ async function toggleHarvestTask(task) {
     state.recentlyHarvestedId = nextStatus === 'completed' ? task.id : null;
     showToast(
       nextStatus === 'completed'
-        ? `🧺 Harvested "${task.title}"!`
+        ? `🧺 Harvested "${task.title}"! 🐇 A new bunny hopped onto the farm!`
         : `🌱 Replanted "${task.title}" into the orchard.`
     );
     renderAll();
@@ -646,17 +751,18 @@ async function saveTaskFromModal(e) {
 
   const listId = el.taskListSelect.value || state.lists[0]?.id;
   const due = toGoogleTasksDue(el.taskDueInput.value);
+  const dueTime = due ? (el.taskDueTimeInput.value || '').trim() : '';
   const notes = el.taskNotesInput.value.trim();
   const editing = state.editingTask;
 
   el.btnSaveTask.disabled = true;
   try {
     if (editing) {
-      const updates = { title, notes, due };
+      const updates = { title, notes, due, dueTime };
       if (state.mode === 'google') {
         if (listId && listId !== editing.listId) {
           // Google Tasks API doesn't patch across tasklists — create in target & delete old
-          const created = await googleClient.createTask(listId, { title, notes, due });
+          const created = await googleClient.createTask(listId, { title, notes, due, dueTime });
           if (editing.status === 'completed') {
             await googleClient.updateTask(listId, created.id, { status: 'completed' });
             created.status = 'completed';
@@ -683,10 +789,10 @@ async function saveTaskFromModal(e) {
       if (!listObj) throw new Error('No task list available.');
       let created;
       if (state.mode === 'google') {
-        created = await googleClient.createTask(listObj.id, { title, notes, due });
+        created = await googleClient.createTask(listObj.id, { title, notes, due, dueTime });
         created.listTitle = listObj.title;
       } else {
-        created = demoStore.createTask(listObj.id, { title, notes, due });
+        created = demoStore.createTask(listObj.id, { title, notes, due, dueTime });
       }
       state.tasks.unshift(created);
       showToast(`🌱 Planted "${title}" in ${listObj.title}!`);
@@ -746,6 +852,7 @@ function openTaskModal(task) {
     el.taskTitleInput.value = task.title;
     el.taskListSelect.value = task.listId;
     el.taskDueInput.value = toLocalDateInputValue(task.due);
+    el.taskDueTimeInput.value = task.due ? task.dueTime || '' : '';
     el.taskNotesInput.value = task.notes || '';
     el.btnDeleteTask.hidden = false;
     el.btnToggleHarvestModal.hidden = false;
@@ -759,6 +866,7 @@ function openTaskModal(task) {
     el.taskListSelect.value =
       state.selectedListId !== 'all' ? state.selectedListId : state.lists[0]?.id || '';
     el.taskDueInput.value = toLocalDateInputValue(getReferenceDay(3));
+    el.taskDueTimeInput.value = '17:00';
     el.taskNotesInput.value = '';
     el.btnDeleteTask.hidden = true;
     el.btnToggleHarvestModal.hidden = true;
@@ -771,10 +879,12 @@ function openTaskModal(task) {
 
 function updateModalTreePreview() {
   const editing = state.editingTask;
+  const due = toGoogleTasksDue(el.taskDueInput.value);
   const previewTask = {
     id: editing ? editing.id : `preview-${el.taskTitleInput.value || 'new-tree'}`,
     status: editing ? editing.status : 'needsAction',
-    due: toGoogleTasksDue(el.taskDueInput.value),
+    due,
+    dueTime: due ? (el.taskDueTimeInput.value || '').trim() : '',
   };
   const life = evaluateTaskLifecycle(previewTask, state.dayOffset);
   el.modalTreePreview.innerHTML = renderTreeSVG(previewTask.id, life.stage.id);
@@ -933,6 +1043,24 @@ function bindEvents() {
     el.btnCamLabels.setAttribute('aria-pressed', String(next));
   });
 
+  el.btnCamFullscreen.addEventListener('click', () => toggleFullscreen());
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement) state.pseudoFullscreen = false;
+    syncFullscreenButton();
+  });
+  document.addEventListener('webkitfullscreenchange', () => {
+    if (!document.webkitFullscreenElement) state.pseudoFullscreen = false;
+    syncFullscreenButton();
+  });
+
+  el.btnSkyMode.addEventListener('click', () => {
+    const idx = SKY_MODES.findIndex((m) => m.id === state.skyMode);
+    const next = SKY_MODES[(idx + 1) % SKY_MODES.length];
+    state.skyMode = next.id;
+    el.btnSkyMode.textContent = next.label;
+    farm3d.setSkyMode(next.id);
+  });
+
   el.btnPlantTask.addEventListener('click', () => openTaskModal(null));
   el.btnConnection.addEventListener('click', () => openConnectModal());
   el.btnFieldGuide.addEventListener('click', () => openFieldGuideModal());
@@ -978,7 +1106,16 @@ function bindEvents() {
 
   // Task Modal events
   el.taskForm.addEventListener('submit', saveTaskFromModal);
-  el.taskDueInput.addEventListener('input', updateModalTreePreview);
+  el.taskDueInput.addEventListener('input', () => {
+    if (!el.taskDueInput.value) el.taskDueTimeInput.value = '';
+    updateModalTreePreview();
+  });
+  el.taskDueTimeInput.addEventListener('input', () => {
+    if (el.taskDueTimeInput.value && !el.taskDueInput.value) {
+      el.taskDueInput.value = toLocalDateInputValue(getReferenceDay(0));
+    }
+    updateModalTreePreview();
+  });
   el.taskTitleInput.addEventListener('input', () => {
     if (!state.editingTask) updateModalTreePreview();
   });
@@ -988,8 +1125,24 @@ function bindEvents() {
       const val = btn.dataset.quickDays;
       if (val === 'clear') {
         el.taskDueInput.value = '';
+        el.taskDueTimeInput.value = '';
       } else {
         el.taskDueInput.value = toLocalDateInputValue(getReferenceDay(Number(val)));
+      }
+      updateModalTreePreview();
+    });
+  });
+
+  document.querySelectorAll('[data-quick-time]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = btn.dataset.quickTime;
+      if (val === 'clear') {
+        el.taskDueTimeInput.value = '';
+      } else {
+        if (!el.taskDueInput.value) {
+          el.taskDueInput.value = toLocalDateInputValue(getReferenceDay(0));
+        }
+        el.taskDueTimeInput.value = val;
       }
       updateModalTreePreview();
     });
@@ -1045,12 +1198,36 @@ function bindEvents() {
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       document.querySelectorAll('.modal-backdrop').forEach((b) => (b.hidden = true));
+      if (state.pseudoFullscreen) {
+        state.pseudoFullscreen = false;
+        syncFullscreenButton();
+      }
+    } else if (
+      (e.key === 'f' || e.key === 'F') &&
+      state.viewMode === '3d' &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      !e.altKey &&
+      !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
+    ) {
+      e.preventDefault();
+      toggleFullscreen();
     }
   });
 }
 
 // Initialize app & 3D farm
 bindEvents();
+updateClockDisplay();
+setInterval(updateClockDisplay, 1000);
+setInterval(() => {
+  // Keep time-of-day deadlines & live sky fresh every 30 seconds
+  if (state.skyMode === 'live' && farm3d.ready) {
+    farm3d.setSkyMode('live');
+  }
+  renderHealthStrip();
+  renderOrchard();
+}, 30_000);
 (async function boot() {
   await loadOrchard();
   const ok = await farm3d.init();
