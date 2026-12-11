@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Gillian's Orchard — Apple Tree Google Tasks</title>
+    <meta
+      name="description"
+      content="A living apple orchard for your Google Tasks: trees blossom, bear fruit, and ripen as deadlines approach, and rot or wither when overdue."
+    />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='36' r='22' fill='%23C93B32'/%3E%3Cpath d='M32 14 Q35 6 41 4' stroke='%23593822' stroke-width='4' fill='none' stroke-linecap='round'/%3E%3Cpath d='M35 12 Q47 4 51 15 Q42 20 35 12 Z' fill='%235F9E43'/%3E%3Cellipse cx='23' cy='29' rx='5' ry='8' fill='%23FF9F92' opacity='0.65' transform='rotate(-18 23 29)'/%3E%3C/svg%3E"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+  </head>
+  <body>
+    <div class="page-shell">
+      <!-- Pastoral Sunlit Header -->
+      <header class="orchard-header">
+        <div class="header-meadow-bg" aria-hidden="true">
+          <svg viewBox="0 0 1440 120" preserveAspectRatio="none">
+            <path
+              d="M0,76 C240,18 460,112 760,64 C1040,20 1240,94 1440,56 L1440,120 L0,120 Z"
+              fill="#E4ECD8"
+              opacity="0.7"
+            />
+            <path
+              d="M0,92 C320,42 580,122 920,74 C1180,38 1340,86 1440,70 L1440,120 L0,120 Z"
+              fill="#F7F4EC"
+            />
+          </svg>
+        </div>
+
+        <div class="header-inner container">
+          <div class="brand">
+            <div class="brand-emblem" aria-hidden="true">
+              <svg viewBox="0 0 48 48" width="42" height="42">
+                <circle cx="24" cy="24" r="23" fill="#FFF8EB" stroke="#DFD5BF" stroke-width="1.5" />
+                <path
+                  d="M24 18 C29 14, 36 20, 34 29 C32.5 35.5, 27 37.5, 24 35.2 C21 37.5, 15.5 35.5, 14 29 C12 20, 19 14, 24 18 Z"
+                  fill="#CC3B32"
+                  stroke="#95221B"
+                  stroke-width="1.2"
+                />
+                <ellipse cx="19.5" cy="24" rx="2.6" ry="4.4" fill="#FFA89A" opacity="0.65" transform="rotate(-18 19.5 24)" />
+                <path d="M24 18 Q25 12 29 10" fill="none" stroke="#5D3D26" stroke-width="2.2" stroke-linecap="round" />
+                <path d="M25.5 14 Q33 10 35 16 Q29 18.5 25.5 14 Z" fill="#5D9E42" />
+              </svg>
+            </div>
+            <div>
+              <h1 class="brand-title">Gillian's Orchard</h1>
+              <p class="brand-subtitle" id="headerSubtitle">
+                Living apple trees for Google Tasks · <span class="email-tag">gillian@tabanag.com</span>
+              </p>
+            </div>
+          </div>
+
+          <div class="header-actions">
+            <button type="button" class="btn btn-ghost" id="btnFieldGuide" title="See how apple trees evolve">
+              <span aria-hidden="true">🌿</span> Field Guide
+            </button>
+            <button type="button" class="connection-pill" id="btnConnection">
+              <span class="status-dot" id="connectionDot"></span>
+              <span id="connectionLabel">Demo Orchard · Connect Google</span>
+            </button>
+            <button type="button" class="btn btn-primary" id="btnPlantTask">
+              <span aria-hidden="true">+</span> Plant Task
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Account Mismatch or Demo Banner -->
+      <div class="container">
+        <div class="notice-banner" id="modeBanner" hidden></div>
+      </div>
+
+      <!-- Main Workspace -->
+      <main class="container orchard-main">
+        <!-- Vital Signs / Stage Filter Strip -->
+        <section class="health-strip" aria-label="Orchard health summary" id="healthStrip"></section>
+
+        <!-- List Tabs & Controls -->
+        <section class="controls-bar" aria-label="Task lists and orchard controls">
+          <div class="list-tabs" id="listTabs" role="tablist" aria-label="Google Task lists"></div>
+
+          <div class="controls-right">
+            <div class="search-wrap">
+              <svg class="search-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                <circle cx="9" cy="9" r="6" fill="none" stroke="currentColor" stroke-width="1.8" />
+                <path d="M13.6 13.6 L17.5 17.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+              <input
+                type="search"
+                id="searchInput"
+                class="search-input"
+                placeholder="Search trees..."
+                aria-label="Search tasks"
+              />
+            </div>
+
+            <select id="sortSelect" class="select-input" aria-label="Sort orchard">
+              <option value="urgency">Sort: Urgency first</option>
+              <option value="dueAsc">Sort: Earliest deadline</option>
+              <option value="dueDesc">Sort: Latest deadline</option>
+              <option value="title">Sort: Alphabetical</option>
+            </select>
+
+            <label class="toggle-chip">
+              <input type="checkbox" id="toggleHarvested" checked />
+              <span>Harvested</span>
+            </label>
+
+            <button type="button" class="btn btn-icon" id="btnSync" title="Refresh tasks" hidden>
+              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                <path
+                  d="M16.5 10a6.5 6.5 0 1 1-1.6-4.3M16.5 3.5v3.2h-3.2"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+          </div>
+        </section>
+
+        <!-- Time-Travel Orchard Preview Bar -->
+        <section class="time-bar" aria-label="Orchard time preview">
+          <div class="time-bar-label">
+            <span class="time-bar-icon" aria-hidden="true">☀️</span>
+            <span>Time Preview:</span>
+            <strong id="timePreviewLabel">Today</strong>
+          </div>
+          <div class="time-bar-slider-wrap">
+            <span class="time-tick">-20d</span>
+            <input
+              type="range"
+              id="timeOffsetSlider"
+              min="-20"
+              max="20"
+              step="1"
+              value="0"
+              aria-label="Preview orchard days ahead or behind today"
+            />
+            <span class="time-tick">+20d</span>
+          </div>
+          <button type="button" class="btn btn-small btn-subtle" id="btnResetTime" hidden>
+            Back to Today
+          </button>
+        </section>
+
+        <!-- Orchard Grid -->
+        <section class="orchard-grid" id="orchardGrid" aria-live="polite"></section>
+      </main>
+
+      <footer class="orchard-footer container">
+        <p>
+          Orchard Tasks · Each task grows as an apple tree and syncs directly with Google Tasks for
+          <strong>gillian@tabanag.com</strong>.
+        </p>
+      </footer>
+    </div>
+
+    <!-- Modal: Plant / Edit Tree -->
+    <div class="modal-backdrop" id="taskModalBackdrop" hidden>
+      <div class="modal modal-task" role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
+        <div class="modal-header">
+          <h2 id="taskModalTitle">Plant a New Tree</h2>
+          <button type="button" class="btn-close" data-close-modal="taskModalBackdrop" aria-label="Close">
+            ×
+          </button>
+        </div>
+
+        <form id="taskForm" class="modal-body task-modal-layout">
+          <div class="task-preview-panel">
+            <div class="task-preview-tree" id="modalTreePreview"></div>
+            <div class="task-preview-meta">
+              <span class="stage-pill" id="modalStageBadge"></span>
+              <p class="task-preview-desc" id="modalStageDesc"></p>
+            </div>
+            <div class="lifecycle-meter" id="modalLifecycleMeter">
+              <div class="meter-track">
+                <div class="meter-dot" id="modalMeterDot"></div>
+              </div>
+              <div class="meter-labels">
+                <span>Sapling</span>
+                <span>Ripe</span>
+                <span>Rotting</span>
+                <span>Dead</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="task-form-fields">
+            <input type="hidden" id="taskIdInput" />
+
+            <div class="field">
+              <label for="taskTitleInput">Task name</label>
+              <input
+                type="text"
+                id="taskTitleInput"
+                required
+                maxlength="200"
+                placeholder="e.g., Buy fresh apples & sourdough"
+              />
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="taskListSelect">Task list</label>
+                <select id="taskListSelect"></select>
+              </div>
+
+              <div class="field">
+                <label for="taskDueInput">Deadline</label>
+                <input type="date" id="taskDueInput" />
+              </div>
+            </div>
+
+            <div class="quick-dates" aria-label="Quick deadline shortcuts">
+              <button type="button" class="chip-btn" data-quick-days="0">Today (Ripe)</button>
+              <button type="button" class="chip-btn" data-quick-days="1">Tomorrow</button>
+              <button type="button" class="chip-btn" data-quick-days="3">+3 days</button>
+              <button type="button" class="chip-btn" data-quick-days="7">+1 week</button>
+              <button type="button" class="chip-btn" data-quick-days="clear">No deadline</button>
+            </div>
+
+            <div class="field">
+              <label for="taskNotesInput">Notes</label>
+              <textarea
+                id="taskNotesInput"
+                rows="3"
+                placeholder="Optional details, items, or reminders..."
+              ></textarea>
+            </div>
+
+            <div class="modal-actions">
+              <div class="modal-actions-left">
+                <button type="button" class="btn btn-danger-ghost" id="btnDeleteTask" hidden>
+                  Uproot
+                </button>
+                <button type="button" class="btn btn-harvest-outline" id="btnToggleHarvestModal" hidden>
+                  Harvest ✓
+                </button>
+              </div>
+              <div class="modal-actions-right">
+                <button type="button" class="btn btn-ghost" data-close-modal="taskModalBackdrop">
+                  Cancel
+                </button>
+                <button type="submit" class="btn btn-primary" id="btnSaveTask">
+                  Plant Tree
+                </button>
+              </div>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Modal: Connect Google Tasks -->
+    <div class="modal-backdrop" id="connectModalBackdrop" hidden>
+      <div class="modal modal-connect" role="dialog" aria-modal="true" aria-labelledby="connectModalTitle">
+        <div class="modal-header">
+          <h2 id="connectModalTitle">Connect Google Tasks</h2>
+          <button type="button" class="btn-close" data-close-modal="connectModalBackdrop" aria-label="Close">
+            ×
+          </button>
+        </div>
+
+        <div class="modal-body">
+          <div class="connect-status-card" id="connectStatusCard"></div>
+
+          <div class="field">
+            <label for="clientIdInput">Google Cloud OAuth 2.0 Web Client ID</label>
+            <input
+              type="text"
+              id="clientIdInput"
+              placeholder="1234567890-abcdefg.apps.googleusercontent.com"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <p class="field-hint">
+              Saved locally in your browser. Pre-targeted to sign in as
+              <strong>gillian@tabanag.com</strong> with read/write Google Tasks access.
+            </p>
+          </div>
+
+          <div class="connect-actions">
+            <button type="button" class="btn btn-primary" id="btnGoogleSignIn">
+              Sign in with Google (gillian@tabanag.com)
+            </button>
+            <button type="button" class="btn btn-ghost" id="btnGoogleSignOut" hidden>
+              Disconnect &amp; Use Demo
+            </button>
+            <button type="button" class="btn btn-subtle" id="btnResetDemo">
+              Reset Demo Orchard
+            </button>
+          </div>
+
+          <div class="connect-error" id="connectError" hidden></div>
+
+          <details class="setup-guide" id="setupGuideDetails" open>
+            <summary>One-time Google Cloud Setup Guide (takes ~2 minutes)</summary>
+            <ol class="setup-steps">
+              <li>
+                Open the
+                <a href="https://console.cloud.google.com/apis/library/tasks.googleapis.com" target="_blank" rel="noopener">
+                  Google Tasks API page
+                </a>
+                in Google Cloud Console, create/select a project, and click <strong>Enable</strong>.
+              </li>
+              <li>
+                Go to <strong>APIs &amp; Services → OAuth consent screen</strong>, choose
+                <strong>External</strong>, fill in the app name (e.g. <em>Gillian's Orchard</em>),
+                and under <strong>Test users</strong> add <code>gillian@tabanag.com</code>.
+              </li>
+              <li>
+                Go to <strong>Credentials → + Create Credentials → OAuth client ID → Web application</strong>.
+              </li>
+              <li>
+                Under <strong>Authorized JavaScript origins</strong>, add this exact origin:
+                <div class="origin-copy-box">
+                  <code id="currentOriginCode">https://gilltab.github.io</code>
+                  <button type="button" class="btn btn-small btn-subtle" id="btnCopyOrigin">Copy</button>
+                </div>
+              </li>
+              <li>
+                Click <strong>Create</strong>, copy your <code>...apps.googleusercontent.com</code>
+                Client ID, paste it above, and click <strong>Sign in with Google</strong>.
+                <br />
+                <span class="setup-tip">
+                  Tip: You can also paste your Client ID into <code>src/config.js</code>
+                  (<code>DEFAULT_GOOGLE_CLIENT_ID</code>) so it's pre-filled on every device.
+                </span>
+              </li>
+            </ol>
+          </details>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Botanical Field Guide -->
+    <div class="modal-backdrop" id="guideModalBackdrop" hidden>
+      <div class="modal modal-guide" role="dialog" aria-modal="true" aria-labelledby="guideModalTitle">
+        <div class="modal-header">
+          <h2 id="guideModalTitle">Orchard Field Guide</h2>
+          <button type="button" class="btn-close" data-close-modal="guideModalBackdrop" aria-label="Close">
+            ×
+          </button>
+        </div>
+        <div class="modal-body">
+          <p class="guide-intro">
+            Every task grows its own unique apple tree. Watch the orchard mature as deadlines approach —
+            harvest ripe apples to mark tasks complete, or rescue overdue trees before they wither!
+          </p>
+          <div class="guide-grid" id="guideGrid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>
