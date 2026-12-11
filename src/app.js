@@ -12,12 +12,14 @@ import {
 import { renderTreeSVG } from './treeRenderer.js';
 import { GoogleTasksClient } from './googleTasks.js';
 import { DemoOrchardStore } from './demoData.js';
+import { OrchardFarm3D } from './farm3d.js';
 
 const googleClient = new GoogleTasksClient();
 const demoStore = new DemoOrchardStore();
 
 const state = {
   mode: googleClient.isSignedIn() ? 'google' : 'demo', // 'demo' | 'google'
+  viewMode: '3d', // '3d' | '2d'
   lists: [],
   tasks: [],
   selectedListId: localStorage.getItem(CONFIG.STORAGE_KEYS.SELECTED_LIST) || 'all',
@@ -29,11 +31,14 @@ const state = {
   loading: false,
   editingTask: null,
   recentlyHarvestedId: null,
+  selected3DTaskId: null,
 };
 
 // DOM references
 const el = {
   headerSubtitle: document.getElementById('headerSubtitle'),
+  btnView3D: document.getElementById('btnView3D'),
+  btnView2D: document.getElementById('btnView2D'),
   btnFieldGuide: document.getElementById('btnFieldGuide'),
   btnConnection: document.getElementById('btnConnection'),
   connectionDot: document.getElementById('connectionDot'),
@@ -50,6 +55,17 @@ const el = {
   timePreviewLabel: document.getElementById('timePreviewLabel'),
   timeOffsetSlider: document.getElementById('timeOffsetSlider'),
   btnResetTime: document.getElementById('btnResetTime'),
+  farm3dSection: document.getElementById('farm3dSection'),
+  farm3dCanvasHost: document.getElementById('farm3dCanvasHost'),
+  farm3dLabelsLayer: document.getElementById('farm3dLabelsLayer'),
+  farm3dTooltip: document.getElementById('farm3dTooltip'),
+  farm3dInspector: document.getElementById('farm3dInspector'),
+  farm3dFallback: document.getElementById('farm3dFallback'),
+  btnCamZoomIn: document.getElementById('btnCamZoomIn'),
+  btnCamZoomOut: document.getElementById('btnCamZoomOut'),
+  btnCamOrbit: document.getElementById('btnCamOrbit'),
+  btnCamLabels: document.getElementById('btnCamLabels'),
+  btnCamReset: document.getElementById('btnCamReset'),
   orchardGrid: document.getElementById('orchardGrid'),
 
   // Task modal
@@ -88,6 +104,17 @@ const el = {
   // Toasts
   toastContainer: document.getElementById('toastContainer'),
 };
+
+const farm3d = new OrchardFarm3D({
+  canvasHost: el.farm3dCanvasHost,
+  labelsLayer: el.farm3dLabelsLayer,
+  tooltipEl: el.farm3dTooltip,
+  fallbackEl: el.farm3dFallback,
+  onSelectTask: (selection) => {
+    state.selected3DTaskId = selection?.task?.id || null;
+    render3DInspector(selection);
+  },
+});
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -157,11 +184,86 @@ async function loadOrchard({ silent = false } = {}) {
    Rendering
    ========================================================================== */
 function renderAll() {
+  renderViewModeUI();
   renderConnectionUI();
   renderHealthStrip();
   renderListTabs();
   renderTimeBar();
-  renderOrchardGrid();
+  renderOrchard();
+}
+
+function renderViewModeUI() {
+  const is3D = state.viewMode === '3d';
+  el.farm3dSection.hidden = !is3D;
+  el.orchardGrid.hidden = is3D;
+  el.btnView3D.classList.toggle('active', is3D);
+  el.btnView3D.setAttribute('aria-pressed', String(is3D));
+  el.btnView2D.classList.toggle('active', !is3D);
+  el.btnView2D.setAttribute('aria-pressed', String(!is3D));
+  if (farm3d.ready) {
+    farm3d.setActive(is3D);
+  }
+}
+
+function render3DInspector(selection) {
+  if (!selection) {
+    el.farm3dInspector.hidden = true;
+    el.farm3dInspector.innerHTML = '';
+    return;
+  }
+  const { task, life } = selection;
+  const isHarvested = life.stage.id === 'harvested';
+  el.farm3dInspector.hidden = false;
+  el.farm3dInspector.innerHTML = `
+    <div class="inspector-top">
+      <div class="inspector-badges">
+        <span class="tree-list-tag">${escapeHtml(task.listTitle || 'Tasks')}</span>
+        <span class="stage-pill tone-${life.stage.badgeTone}">${escapeHtml(life.stage.name)}</span>
+      </div>
+      <button type="button" class="btn-close" id="btnCloseInspector" aria-label="Close tree details">×</button>
+    </div>
+    <h3 class="inspector-title">${escapeHtml(task.title)}</h3>
+    <p class="inspector-meta">${escapeHtml(life.countdownText)} · ${escapeHtml(life.dueLabel)}</p>
+    ${task.notes ? `<p class="inspector-notes">${escapeHtml(task.notes)}</p>` : ''}
+    <div class="inspector-actions">
+      <button type="button" class="btn btn-small ${isHarvested ? 'btn-subtle' : 'btn-primary'}" id="btnInspectHarvest">
+        ${isHarvested ? 'Replant ↺' : 'Harvest ✓'}
+      </button>
+      <button type="button" class="btn btn-small btn-ghost" id="btnInspectZoom">
+        Zoom In
+      </button>
+      <button type="button" class="btn btn-small btn-ghost" id="btnInspectEdit">
+        Edit / Tend
+      </button>
+    </div>
+  `;
+
+  document.getElementById('btnCloseInspector')?.addEventListener('click', () => {
+    farm3d.selectTask(null);
+  });
+  document.getElementById('btnInspectHarvest')?.addEventListener('click', async () => {
+    const freshTask = state.tasks.find((t) => t.id === task.id);
+    if (freshTask) await toggleHarvestTask(freshTask);
+  });
+  document.getElementById('btnInspectZoom')?.addEventListener('click', () => {
+    farm3d.flyToTask(task.id);
+  });
+  document.getElementById('btnInspectEdit')?.addEventListener('click', () => {
+    const freshTask = state.tasks.find((t) => t.id === task.id);
+    if (freshTask) openTaskModal(freshTask);
+  });
+}
+
+function renderOrchard() {
+  const items = getFilteredAndSortedTasks();
+  if (farm3d.ready) {
+    farm3d.syncTasks(items);
+    if (state.selected3DTaskId) {
+      const match = items.find((i) => i.task.id === state.selected3DTaskId);
+      render3DInspector(match || null);
+    }
+  }
+  renderOrchardGrid(items);
 }
 
 function renderConnectionUI() {
@@ -260,7 +362,7 @@ function renderHealthStrip() {
         el.toggleHarvested.checked = true;
       }
       renderHealthStrip();
-      renderOrchardGrid();
+      renderOrchard();
     });
   });
 }
@@ -299,7 +401,7 @@ function renderListTabs() {
       localStorage.setItem(CONFIG.STORAGE_KEYS.SELECTED_LIST, state.selectedListId);
       renderHealthStrip();
       renderListTabs();
-      renderOrchardGrid();
+      renderOrchard();
     });
   });
 }
@@ -391,7 +493,7 @@ function getFilteredAndSortedTasks() {
   return filtered;
 }
 
-function renderOrchardGrid() {
+function renderOrchardGrid(precomputedItems) {
   if (state.loading) {
     el.orchardGrid.innerHTML = `
       <div class="empty-orchard">
@@ -402,7 +504,7 @@ function renderOrchardGrid() {
     return;
   }
 
-  const items = getFilteredAndSortedTasks();
+  const items = precomputedItems || getFilteredAndSortedTasks();
 
   if (items.length === 0) {
     const isFiltered = state.searchQuery || state.healthFilter !== 'all';
@@ -427,7 +529,7 @@ function renderOrchardGrid() {
       state.healthFilter = 'all';
       el.searchInput.value = '';
       renderHealthStrip();
-      renderOrchardGrid();
+      renderOrchard();
     });
     document.getElementById('btnEmptyPlant')?.addEventListener('click', () => openTaskModal(null));
     return;
@@ -588,6 +690,13 @@ async function saveTaskFromModal(e) {
       }
       state.tasks.unshift(created);
       showToast(`🌱 Planted "${title}" in ${listObj.title}!`);
+      closeModal('taskModalBackdrop');
+      renderAll();
+      if (state.viewMode === '3d' && farm3d.ready) {
+        farm3d.selectTask(created.id);
+        farm3d.flyToTask(created.id);
+      }
+      return;
     }
 
     closeModal('taskModalBackdrop');
@@ -795,6 +904,35 @@ function closeModal(id) {
 }
 
 function bindEvents() {
+  el.btnView3D.addEventListener('click', () => {
+    state.viewMode = '3d';
+    renderViewModeUI();
+    renderOrchard();
+  });
+
+  el.btnView2D.addEventListener('click', () => {
+    state.viewMode = '2d';
+    renderViewModeUI();
+  });
+
+  el.btnCamZoomIn.addEventListener('click', () => farm3d.zoomStep(0.75));
+  el.btnCamZoomOut.addEventListener('click', () => farm3d.zoomStep(1.32));
+  el.btnCamReset.addEventListener('click', () => farm3d.resetCamera());
+
+  el.btnCamOrbit.addEventListener('click', () => {
+    const next = !farm3d.autoRotate;
+    farm3d.setAutoRotate(next);
+    el.btnCamOrbit.classList.toggle('active', next);
+    el.btnCamOrbit.setAttribute('aria-pressed', String(next));
+  });
+
+  el.btnCamLabels.addEventListener('click', () => {
+    const next = !farm3d.showLabels;
+    farm3d.setShowLabels(next);
+    el.btnCamLabels.classList.toggle('active', next);
+    el.btnCamLabels.setAttribute('aria-pressed', String(next));
+  });
+
   el.btnPlantTask.addEventListener('click', () => openTaskModal(null));
   el.btnConnection.addEventListener('click', () => openConnectModal());
   el.btnFieldGuide.addEventListener('click', () => openFieldGuideModal());
@@ -802,14 +940,14 @@ function bindEvents() {
 
   el.searchInput.addEventListener('input', (e) => {
     state.searchQuery = e.target.value;
-    renderOrchardGrid();
+    renderOrchard();
   });
 
   el.sortSelect.value = state.sortBy;
   el.sortSelect.addEventListener('change', (e) => {
     state.sortBy = e.target.value;
     localStorage.setItem(CONFIG.STORAGE_KEYS.SORT_BY, state.sortBy);
-    renderOrchardGrid();
+    renderOrchard();
   });
 
   el.toggleHarvested.checked = state.showHarvested;
@@ -820,14 +958,14 @@ function bindEvents() {
       state.healthFilter = 'all';
       renderHealthStrip();
     }
-    renderOrchardGrid();
+    renderOrchard();
   });
 
   el.timeOffsetSlider.addEventListener('input', (e) => {
     state.dayOffset = Number(e.target.value || 0);
     renderHealthStrip();
     renderTimeBar();
-    renderOrchardGrid();
+    renderOrchard();
   });
 
   el.btnResetTime.addEventListener('click', () => {
@@ -835,7 +973,7 @@ function bindEvents() {
     el.timeOffsetSlider.value = '0';
     renderHealthStrip();
     renderTimeBar();
-    renderOrchardGrid();
+    renderOrchard();
   });
 
   // Task Modal events
@@ -911,6 +1049,12 @@ function bindEvents() {
   });
 }
 
-// Initialize app
+// Initialize app & 3D farm
 bindEvents();
-loadOrchard();
+(async function boot() {
+  await loadOrchard();
+  const ok = await farm3d.init();
+  if (ok) {
+    renderOrchard();
+  }
+})();

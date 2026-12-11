@@ -19,6 +19,14 @@
       rel="stylesheet"
     />
     <link rel="stylesheet" href="./styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three/three.module.min.js",
+          "three/addons/controls/OrbitControls.js": "./vendor/three/OrbitControls.js"
+        }
+      }
+    </script>
     <script src="https://accounts.google.com/gsi/client" async defer></script>
   </head>
   <body>
@@ -64,6 +72,14 @@
           </div>
 
           <div class="header-actions">
+            <div class="view-toggle" role="group" aria-label="View mode">
+              <button type="button" class="view-toggle-btn active" id="btnView3D" aria-pressed="true">
+                🌾 3D Farm
+              </button>
+              <button type="button" class="view-toggle-btn" id="btnView2D" aria-pressed="false">
+                🃏 Cards
+              </button>
+            </div>
             <button type="button" class="btn btn-ghost" id="btnFieldGuide" title="See how apple trees evolve">
               <span aria-hidden="true">🌿</span> Field Guide
             </button>
@@ -159,8 +175,45 @@
           </button>
         </section>
 
-        <!-- Orchard Grid -->
-        <section class="orchard-grid" id="orchardGrid" aria-live="polite"></section>
+        <!-- 3D Interactive Orchard Farm -->
+        <section class="farm3d-section" id="farm3dSection" aria-label="Interactive 3D apple orchard farm">
+          <div class="farm3d-stage" id="farm3dStage">
+            <div class="farm3d-canvas-host" id="farm3dCanvasHost"></div>
+            <div class="farm3d-labels-layer" id="farm3dLabelsLayer"></div>
+
+            <!-- Hover Tooltip -->
+            <div class="farm3d-tooltip" id="farm3dTooltip" hidden></div>
+
+            <!-- Top-left Navigation Hint -->
+            <div class="farm3d-hint-pill" aria-hidden="true">
+              Drag to rotate · Scroll to zoom · Right-drag to pan · Click any tree
+            </div>
+
+            <!-- Top-right Camera & Display Controls -->
+            <div class="farm3d-controls" role="toolbar" aria-label="3D camera controls">
+              <button type="button" class="farm-ctrl-btn" id="btnCamZoomIn" title="Zoom in">+</button>
+              <button type="button" class="farm-ctrl-btn" id="btnCamZoomOut" title="Zoom out">−</button>
+              <button type="button" class="farm-ctrl-btn" id="btnCamOrbit" title="Toggle gentle auto-rotate" aria-pressed="false">
+                ↻ Orbit
+              </button>
+              <button type="button" class="farm-ctrl-btn active" id="btnCamLabels" title="Toggle tree signs" aria-pressed="true">
+                🏷️ Labels
+              </button>
+              <button type="button" class="farm-ctrl-btn" id="btnCamReset" title="Reset camera view">
+                🎯 Reset
+              </button>
+            </div>
+
+            <!-- Selected Tree Inspector Card -->
+            <aside class="farm3d-inspector" id="farm3dInspector" hidden aria-live="polite"></aside>
+
+            <!-- Loading / Fallback Overlay -->
+            <div class="farm3d-fallback" id="farm3dFallback" hidden></div>
+          </div>
+        </section>
+
+        <!-- 2D Orchard Grid (optional Cards view) -->
+        <section class="orchard-grid" id="orchardGrid" aria-live="polite" hidden></section>
       </main>
 
       <footer class="orchard-footer container">

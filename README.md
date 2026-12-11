@@ -16,8 +16,9 @@ A living botanical orchard hosted on GitHub Pages that visualizes your Google Ta
 
 ## Features
 
+- **Interactive 3D Apple Orchard Farm (Three.js)** — drag to orbit around the farm, scroll to zoom right up to individual apples or buzzing flies, right-drag to pan, double-click any tree to fly to it, or switch to the 2D Cards gallery anytime.
 - **Two-way Google Tasks sync** (read, add, edit due dates/notes, harvest/complete, replant, uproot/delete) across all task lists.
-- **Interactive Demo Orchard** right out of the box, plus a **Time Preview slider** (`-20d` to `+20d`) so you can watch the orchard bloom, ripen, rot, and wither across time.
+- **Interactive Demo Orchard** right out of the box, plus a **Time Preview slider** (`-20d` to `+20d`) so you can watch the 3D orchard bloom, ripen, rot, and wither in real time.
 - **Zero-build static site** — pure HTML, CSS, and ES Modules hosted cleanly on GitHub Pages at `https://gilltab.github.io/shopping-list/`.
 
 ## Connecting Google Tasks (`gillian@tabanag.com`)
