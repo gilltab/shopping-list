@@ -1,12 +1,13 @@
 /**
- * Orchard Tasks configuration
+ * Task Orchard configuration
  *
  * Once you create a Google Cloud OAuth 2.0 Web Client ID, you can either:
  *   1. Paste it into the in-app "Connect Google Tasks" dialog (saved in your browser), OR
  *   2. Set DEFAULT_GOOGLE_CLIENT_ID below and push to GitHub so every device connects automatically.
  */
 export const CONFIG = {
-  TARGET_EMAIL: 'gillian@tabanag.com',
+  APP_NAME: 'Task Orchard',
+  ALLOWED_DOMAIN: 'tabanag.com',
   DEFAULT_GOOGLE_CLIENT_ID:
     '25084813637-hr7ijrbr5jehn5fb9p54e49997ksf8vn.apps.googleusercontent.com',
   GOOGLE_TASKS_SCOPES: [

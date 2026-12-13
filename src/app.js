@@ -374,11 +374,12 @@ async function toggleFullscreen() {
 
 function renderConnectionUI() {
   const isGoogle = state.mode === 'google' && googleClient.isSignedIn();
-  const signedEmail = googleClient.userEmail || CONFIG.TARGET_EMAIL;
+  const domainTag = `@${CONFIG.ALLOWED_DOMAIN}`;
+  const signedEmail = googleClient.userEmail || domainTag;
   const isMismatch =
     isGoogle &&
     googleClient.userEmail &&
-    googleClient.userEmail.toLowerCase() !== CONFIG.TARGET_EMAIL.toLowerCase();
+    !googleClient.userEmail.toLowerCase().endsWith(domainTag.toLowerCase());
 
   el.btnSync.hidden = !isGoogle;
   el.connectionDot.className = 'status-dot';
@@ -396,8 +397,8 @@ function renderConnectionUI() {
     el.modeBanner.className = 'notice-banner warning';
     el.modeBanner.innerHTML = `
       <span>
-        Signed in as <strong>${escapeHtml(googleClient.userEmail)}</strong>, which differs from
-        <strong>${escapeHtml(CONFIG.TARGET_EMAIL)}</strong>.
+        Signed in as <strong>${escapeHtml(googleClient.userEmail)}</strong>. Please switch to an
+        authorized <strong>${escapeHtml(domainTag)}</strong> account.
       </span>
       <button type="button" class="btn btn-small btn-ghost" id="btnBannerSwitchAccount">
         Switch Account
@@ -413,11 +414,11 @@ function renderConnectionUI() {
     el.modeBanner.innerHTML = `
       <span>
         <strong>Demo Orchard Preview:</strong> Explore how apple trees ripen, rot, and wither —
-        try the Time Preview slider or harvest a tree! Connect Google Tasks to sync
-        <strong>${escapeHtml(CONFIG.TARGET_EMAIL)}</strong>.
+        try the Time Preview slider or harvest a tree! Connect Google Tasks with any
+        <strong>${escapeHtml(domainTag)}</strong> account.
       </span>
       <button type="button" class="btn btn-small btn-primary" id="btnBannerConnect">
-        ${hasClientId ? `Sign in as ${escapeHtml(CONFIG.TARGET_EMAIL)}` : 'Connect Google Tasks'}
+        ${hasClientId ? `Sign in (${escapeHtml(domainTag)})` : 'Connect Google Tasks'}
       </button>
     `;
     document.getElementById('btnBannerConnect')?.addEventListener('click', () => {
@@ -923,23 +924,23 @@ function openConnectModal() {
   el.currentOriginCode.textContent = origin;
 
   const isGoogle = state.mode === 'google' && googleClient.isSignedIn();
+  const domainTag = `@${CONFIG.ALLOWED_DOMAIN}`;
   el.btnGoogleSignOut.hidden = !isGoogle;
   el.btnResetDemo.hidden = isGoogle;
 
   if (isGoogle) {
     el.connectStatusCard.innerHTML = `
       <strong>Connected to Google Tasks</strong><br />
-      Signed in as <code>${escapeHtml(googleClient.userEmail || CONFIG.TARGET_EMAIL)}</code>.
+      Signed in as <code>${escapeHtml(googleClient.userEmail || domainTag)}</code>.
       Changes you make in the orchard sync immediately with your Google Tasks lists.
     `;
     el.btnGoogleSignIn.textContent = 'Switch Google Account';
   } else {
     el.connectStatusCard.innerHTML = `
       <strong>Currently viewing Demo Orchard</strong><br />
-      Connect your Google Cloud OAuth Client ID below to sync live Google Tasks for
-      <code>${escapeHtml(CONFIG.TARGET_EMAIL)}</code>.
+      Sign in with any <code>${escapeHtml(domainTag)}</code> account to sync your live Google Tasks.
     `;
-    el.btnGoogleSignIn.textContent = `Sign in with Google (${CONFIG.TARGET_EMAIL})`;
+    el.btnGoogleSignIn.textContent = `Sign in with Google (${domainTag})`;
   }
 
   openModal('connectModalBackdrop');
@@ -949,10 +950,9 @@ async function handleDirectGoogleSignIn() {
   try {
     const { email } = await googleClient.signIn({
       prompt: 'select_account',
-      loginHint: CONFIG.TARGET_EMAIL,
     });
     state.mode = 'google';
-    showToast(`Connected to Google Tasks (${email || CONFIG.TARGET_EMAIL})!`);
+    showToast(`Connected to Google Tasks (${email || `@${CONFIG.ALLOWED_DOMAIN}`})!`);
     await loadOrchard();
   } catch (err) {
     openConnectModal();
@@ -963,6 +963,7 @@ async function handleDirectGoogleSignIn() {
 
 async function handleGoogleSignIn() {
   const clientId = el.clientIdInput.value.trim();
+  const domainTag = `@${CONFIG.ALLOWED_DOMAIN}`;
   el.connectError.hidden = true;
 
   if (!clientId || !clientId.includes('.apps.googleusercontent.com')) {
@@ -979,18 +980,17 @@ async function handleGoogleSignIn() {
   try {
     const { email } = await googleClient.signIn({
       prompt: 'select_account',
-      loginHint: CONFIG.TARGET_EMAIL,
     });
     state.mode = 'google';
     closeModal('connectModalBackdrop');
-    showToast(`Connected to Google Tasks (${email || CONFIG.TARGET_EMAIL})!`);
+    showToast(`Connected to Google Tasks (${email || domainTag})!`);
     await loadOrchard();
   } catch (err) {
     el.connectError.hidden = false;
     el.connectError.textContent = err.message || 'Google sign-in failed.';
   } finally {
     el.btnGoogleSignIn.disabled = false;
-    el.btnGoogleSignIn.textContent = `Sign in with Google (${CONFIG.TARGET_EMAIL})`;
+    el.btnGoogleSignIn.textContent = `Sign in with Google (${domainTag})`;
   }
 }
 

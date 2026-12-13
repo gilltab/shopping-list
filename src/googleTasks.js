@@ -5,7 +5,7 @@ const TASKS_API_BASE = 'https://tasks.googleapis.com/tasks/v1';
 
 /**
  * Browser-side Google Tasks REST API v1 + Google Identity Services (OAuth 2.0) client.
- * Pre-configured with login_hint for gillian@tabanag.com.
+ * Scoped to accounts in CONFIG.ALLOWED_DOMAIN (@tabanag.com).
  */
 export class GoogleTasksClient {
   constructor() {
@@ -96,22 +96,22 @@ export class GoogleTasksClient {
   }
 
   /**
-   * Launches Google OAuth popup pre-hinted to gillian@tabanag.com.
+   * Launches Google OAuth popup scoped to CONFIG.ALLOWED_DOMAIN (@tabanag.com).
    */
-  async signIn({ prompt = 'select_account', loginHint = CONFIG.TARGET_EMAIL } = {}) {
+  async signIn({ prompt = 'select_account' } = {}) {
     const clientId = this.getClientId();
     if (!clientId) {
       throw new Error('Please enter your Google Cloud OAuth 2.0 Web Client ID first.');
     }
 
     await this.waitForGsi();
+    const allowedDomain = (CONFIG.ALLOWED_DOMAIN || '').trim().toLowerCase();
 
     const tokenResponse = await new Promise((resolve, reject) => {
       try {
-        this.tokenClient = window.google.accounts.oauth2.initTokenClient({
+        const initOpts = {
           client_id: clientId,
           scope: CONFIG.GOOGLE_TASKS_SCOPES,
-          hint: loginHint,
           callback: (resp) => {
             if (resp && resp.error) {
               reject(new Error(resp.error_description || resp.error));
@@ -129,12 +129,17 @@ export class GoogleTasksClient {
               )
             );
           },
-        });
+        };
+        if (allowedDomain) {
+          initOpts.hosted_domain = allowedDomain;
+        }
+        this.tokenClient = window.google.accounts.oauth2.initTokenClient(initOpts);
 
-        this.tokenClient.requestAccessToken({
-          prompt,
-          login_hint: loginHint,
-        });
+        const reqOpts = { prompt };
+        if (allowedDomain) {
+          reqOpts.hd = allowedDomain;
+        }
+        this.tokenClient.requestAccessToken(reqOpts);
       } catch (err) {
         reject(err);
       }
@@ -142,7 +147,7 @@ export class GoogleTasksClient {
 
     this._saveSession(tokenResponse.access_token, tokenResponse.expires_in, null);
 
-    // Fetch authenticated user's email so we can confirm it's gillian@tabanag.com
+    // Verify authenticated user's email belongs to the authorized domain
     try {
       const infoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
         headers: { Authorization: `Bearer ${this.accessToken}` },
@@ -150,11 +155,23 @@ export class GoogleTasksClient {
       if (infoRes.ok) {
         const info = await infoRes.json();
         if (info?.email) {
+          if (
+            allowedDomain &&
+            !info.email.toLowerCase().endsWith(`@${allowedDomain}`)
+          ) {
+            this.signOut();
+            throw new Error(
+              `Signed in as ${info.email}, but only @${allowedDomain} accounts are authorized.`
+            );
+          }
           this._saveSession(this.accessToken, tokenResponse.expires_in, info.email);
         }
       }
-    } catch {
-      // Non-fatal if userinfo fails
+    } catch (err) {
+      if (err?.message?.includes('only @')) {
+        throw err;
+      }
+      // Non-fatal if userinfo network lookup fails
     }
 
     return { email: this.userEmail };

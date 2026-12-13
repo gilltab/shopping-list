@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Gillian's Orchard — Apple Tree Google Tasks</title>
+    <title>Task Orchard — Living Apple Tree To-Dos</title>
     <meta
       name="description"
       content="A living apple orchard for your Google Tasks: trees blossom, bear fruit, and ripen as deadlines approach, and rot or wither when overdue."
@@ -64,9 +64,9 @@
               </svg>
             </div>
             <div>
-              <h1 class="brand-title">Gillian's Orchard</h1>
+              <h1 class="brand-title">Task Orchard</h1>
               <p class="brand-subtitle" id="headerSubtitle">
-                Living apple trees for Google Tasks · <span class="email-tag">gillian@tabanag.com</span>
+                Grow your to-dos as living apple trees · <span class="email-tag">@tabanag.com</span>
               </p>
             </div>
           </div>
@@ -243,8 +243,8 @@
 
       <footer class="orchard-footer container">
         <p>
-          Orchard Tasks · Each task grows as an apple tree and syncs directly with Google Tasks for
-          <strong>gillian@tabanag.com</strong>.
+          Task Orchard · Every to-do grows as a living apple tree and syncs directly with Google Tasks for
+          <strong>@tabanag.com</strong>.
         </p>
       </footer>
     </div>
@@ -381,14 +381,14 @@
               spellcheck="false"
             />
             <p class="field-hint">
-              Saved locally in your browser. Pre-targeted to sign in as
-              <strong>gillian@tabanag.com</strong> with read/write Google Tasks access.
+              Saved locally in your browser. Authorized for any
+              <strong>@tabanag.com</strong> account with read/write Google Tasks access.
             </p>
           </div>
 
           <div class="connect-actions">
             <button type="button" class="btn btn-primary" id="btnGoogleSignIn">
-              Sign in with Google (gillian@tabanag.com)
+              Sign in with Google (@tabanag.com)
             </button>
             <button type="button" class="btn btn-ghost" id="btnGoogleSignOut" hidden>
               Disconnect &amp; Use Demo
@@ -411,9 +411,10 @@
                 in Google Cloud Console, create/select a project, and click <strong>Enable</strong>.
               </li>
               <li>
-                Go to <strong>APIs &amp; Services → OAuth consent screen</strong>, choose
-                <strong>External</strong>, fill in the app name (e.g. <em>Gillian's Orchard</em>),
-                and under <strong>Test users</strong> add <code>gillian@tabanag.com</code>.
+                Go to <strong>Google Auth Platform → Audience</strong>, choose
+                <strong>Internal</strong> (for Google Workspace so any <code>@tabanag.com</code>
+                account can sign in), or <strong>External</strong> and add authorized
+                <code>@tabanag.com</code> emails under <strong>Test users</strong>.
               </li>
               <li>
                 Go to <strong>Credentials → + Create Credentials → OAuth client ID → Web application</strong>.
