@@ -104,6 +104,7 @@ const el = {
   btnGoogleSignOut: document.getElementById('btnGoogleSignOut'),
   btnResetDemo: document.getElementById('btnResetDemo'),
   connectError: document.getElementById('connectError'),
+  setupGuideDetails: document.getElementById('setupGuideDetails'),
   currentOriginCode: document.getElementById('currentOriginCode'),
   btnCopyOrigin: document.getElementById('btnCopyOrigin'),
 
@@ -406,6 +407,7 @@ function renderConnectionUI() {
       .getElementById('btnBannerSwitchAccount')
       ?.addEventListener('click', () => openConnectModal());
   } else if (!isGoogle) {
+    const hasClientId = Boolean(googleClient.getClientId());
     el.modeBanner.hidden = false;
     el.modeBanner.className = 'notice-banner';
     el.modeBanner.innerHTML = `
@@ -415,12 +417,16 @@ function renderConnectionUI() {
         <strong>${escapeHtml(CONFIG.TARGET_EMAIL)}</strong>.
       </span>
       <button type="button" class="btn btn-small btn-primary" id="btnBannerConnect">
-        Connect Google Tasks
+        ${hasClientId ? `Sign in as ${escapeHtml(CONFIG.TARGET_EMAIL)}` : 'Connect Google Tasks'}
       </button>
     `;
-    document
-      .getElementById('btnBannerConnect')
-      ?.addEventListener('click', () => openConnectModal());
+    document.getElementById('btnBannerConnect')?.addEventListener('click', () => {
+      if (googleClient.getClientId()) {
+        handleDirectGoogleSignIn();
+      } else {
+        openConnectModal();
+      }
+    });
   } else {
     el.modeBanner.hidden = true;
   }
@@ -904,7 +910,11 @@ function updateModalTreePreview() {
    Connect Google Tasks Modal
    ========================================================================== */
 function openConnectModal() {
-  el.clientIdInput.value = googleClient.getClientId();
+  const existingClientId = googleClient.getClientId();
+  el.clientIdInput.value = existingClientId;
+  if (el.setupGuideDetails) {
+    el.setupGuideDetails.open = !existingClientId;
+  }
   el.connectError.hidden = true;
   const origin =
     window.location.origin && window.location.origin !== 'null'
@@ -933,6 +943,22 @@ function openConnectModal() {
   }
 
   openModal('connectModalBackdrop');
+}
+
+async function handleDirectGoogleSignIn() {
+  try {
+    const { email } = await googleClient.signIn({
+      prompt: 'select_account',
+      loginHint: CONFIG.TARGET_EMAIL,
+    });
+    state.mode = 'google';
+    showToast(`Connected to Google Tasks (${email || CONFIG.TARGET_EMAIL})!`);
+    await loadOrchard();
+  } catch (err) {
+    openConnectModal();
+    el.connectError.hidden = false;
+    el.connectError.textContent = err.message || 'Google sign-in failed.';
+  }
 }
 
 async function handleGoogleSignIn() {

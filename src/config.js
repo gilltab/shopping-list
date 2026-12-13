@@ -7,7 +7,8 @@
  */
 export const CONFIG = {
   TARGET_EMAIL: 'gillian@tabanag.com',
-  DEFAULT_GOOGLE_CLIENT_ID: '',
+  DEFAULT_GOOGLE_CLIENT_ID:
+    '25084813637-hr7ijrbr5jehn5fb9p54e49997ksf8vn.apps.googleusercontent.com',
   GOOGLE_TASKS_SCOPES: [
     'https://www.googleapis.com/auth/tasks',
     'https://www.googleapis.com/auth/userinfo.email',
