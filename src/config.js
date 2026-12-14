@@ -19,6 +19,8 @@ export const CONFIG = {
     TOKEN: 'orchard_google_access_token',
     TOKEN_EXPIRY: 'orchard_google_token_expiry',
     USER_EMAIL: 'orchard_google_user_email',
+    CONNECTED_MODE: 'orchard_google_connected',
+    CACHED_GOOGLE_DATA: 'orchard_google_cache_v1',
     DEMO_DATA: 'orchard_demo_data_v2',
     SELECTED_LIST: 'orchard_selected_list',
     SHOW_HARVESTED: 'orchard_show_harvested',

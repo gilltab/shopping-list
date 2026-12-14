@@ -33,53 +33,102 @@ export class GoogleTasksClient {
 
   _restoreSession() {
     try {
-      const token = sessionStorage.getItem(CONFIG.STORAGE_KEYS.TOKEN);
-      const expiry = Number(sessionStorage.getItem(CONFIG.STORAGE_KEYS.TOKEN_EXPIRY) || 0);
-      const email = sessionStorage.getItem(CONFIG.STORAGE_KEYS.USER_EMAIL);
+      const token = localStorage.getItem(CONFIG.STORAGE_KEYS.TOKEN);
+      const expiry = Number(localStorage.getItem(CONFIG.STORAGE_KEYS.TOKEN_EXPIRY) || 0);
+      const email = localStorage.getItem(CONFIG.STORAGE_KEYS.USER_EMAIL);
+      this.userEmail = email || null;
       if (token && expiry > Date.now() + 30_000) {
         this.accessToken = token;
         this.tokenExpiry = expiry;
-        this.userEmail = email || null;
       } else {
-        this.clearSession();
+        // Keep userEmail & CONNECTED_MODE intact so we can silently refresh
+        this.clearAccessTokenOnly();
       }
     } catch {
-      // sessionStorage unavailable
+      // localStorage unavailable
     }
   }
 
   _saveSession(token, expiresInSeconds, email) {
     this.accessToken = token;
     this.tokenExpiry = Date.now() + Math.max(60, Number(expiresInSeconds || 3600)) * 1000;
-    if (email !== undefined) {
+    if (email !== undefined && email !== null) {
       this.userEmail = email;
     }
     try {
-      sessionStorage.setItem(CONFIG.STORAGE_KEYS.TOKEN, this.accessToken);
-      sessionStorage.setItem(CONFIG.STORAGE_KEYS.TOKEN_EXPIRY, String(this.tokenExpiry));
+      localStorage.setItem(CONFIG.STORAGE_KEYS.TOKEN, this.accessToken);
+      localStorage.setItem(CONFIG.STORAGE_KEYS.TOKEN_EXPIRY, String(this.tokenExpiry));
+      localStorage.setItem(CONFIG.STORAGE_KEYS.CONNECTED_MODE, 'true');
       if (this.userEmail) {
-        sessionStorage.setItem(CONFIG.STORAGE_KEYS.USER_EMAIL, this.userEmail);
+        localStorage.setItem(CONFIG.STORAGE_KEYS.USER_EMAIL, this.userEmail);
       }
     } catch {
       // ignore storage errors
     }
   }
 
-  clearSession() {
+  clearAccessTokenOnly() {
     this.accessToken = null;
     this.tokenExpiry = 0;
-    this.userEmail = null;
     try {
-      sessionStorage.removeItem(CONFIG.STORAGE_KEYS.TOKEN);
-      sessionStorage.removeItem(CONFIG.STORAGE_KEYS.TOKEN_EXPIRY);
-      sessionStorage.removeItem(CONFIG.STORAGE_KEYS.USER_EMAIL);
+      localStorage.removeItem(CONFIG.STORAGE_KEYS.TOKEN);
+      localStorage.removeItem(CONFIG.STORAGE_KEYS.TOKEN_EXPIRY);
     } catch {
       // ignore
     }
   }
 
+  clearSession() {
+    this.clearAccessTokenOnly();
+    this.userEmail = null;
+    try {
+      localStorage.removeItem(CONFIG.STORAGE_KEYS.USER_EMAIL);
+      localStorage.removeItem(CONFIG.STORAGE_KEYS.CONNECTED_MODE);
+      localStorage.removeItem(CONFIG.STORAGE_KEYS.CACHED_GOOGLE_DATA);
+    } catch {
+      // ignore
+    }
+  }
+
+  isConnectedPreference() {
+    try {
+      return localStorage.getItem(CONFIG.STORAGE_KEYS.CONNECTED_MODE) === 'true' || this.isSignedIn();
+    } catch {
+      return this.isSignedIn();
+    }
+  }
+
+  getCachedData() {
+    try {
+      const raw = localStorage.getItem(CONFIG.STORAGE_KEYS.CACHED_GOOGLE_DATA);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.lists) && Array.isArray(parsed?.tasks)) {
+        return parsed;
+      }
+    } catch {
+      // ignore malformed cache
+    }
+    return null;
+  }
+
+  saveCachedData({ lists, tasks }) {
+    try {
+      localStorage.setItem(
+        CONFIG.STORAGE_KEYS.CACHED_GOOGLE_DATA,
+        JSON.stringify({ lists, tasks, cachedAt: Date.now() })
+      );
+    } catch {
+      // ignore quota errors
+    }
+  }
+
   isSignedIn() {
     return Boolean(this.accessToken && this.tokenExpiry > Date.now() + 15_000);
+  }
+
+  isExpiringSoon(withinMs = 5 * 60 * 1000) {
+    return !this.accessToken || this.tokenExpiry <= Date.now() + withinMs;
   }
 
   async waitForGsi(timeoutMs = 8000) {
@@ -97,8 +146,9 @@ export class GoogleTasksClient {
 
   /**
    * Launches Google OAuth popup scoped to CONFIG.ALLOWED_DOMAIN (@tabanag.com).
+   * Pass `prompt: ''` to silently refresh an existing authorized account.
    */
-  async signIn({ prompt = 'select_account' } = {}) {
+  async signIn({ prompt = 'select_account', loginHint = '' } = {}) {
     const clientId = this.getClientId();
     if (!clientId) {
       throw new Error('Please enter your Google Cloud OAuth 2.0 Web Client ID first.');
@@ -106,6 +156,7 @@ export class GoogleTasksClient {
 
     await this.waitForGsi();
     const allowedDomain = (CONFIG.ALLOWED_DOMAIN || '').trim().toLowerCase();
+    const effectiveHint = (loginHint || (prompt === '' ? this.userEmail : '') || '').trim();
 
     const tokenResponse = await new Promise((resolve, reject) => {
       try {
@@ -133,11 +184,17 @@ export class GoogleTasksClient {
         if (allowedDomain) {
           initOpts.hosted_domain = allowedDomain;
         }
+        if (effectiveHint) {
+          initOpts.hint = effectiveHint;
+        }
         this.tokenClient = window.google.accounts.oauth2.initTokenClient(initOpts);
 
         const reqOpts = { prompt };
         if (allowedDomain) {
           reqOpts.hd = allowedDomain;
+        }
+        if (effectiveHint) {
+          reqOpts.login_hint = effectiveHint;
         }
         this.tokenClient.requestAccessToken(reqOpts);
       } catch (err) {
@@ -145,7 +202,7 @@ export class GoogleTasksClient {
       }
     });
 
-    this._saveSession(tokenResponse.access_token, tokenResponse.expires_in, null);
+    this._saveSession(tokenResponse.access_token, tokenResponse.expires_in, undefined);
 
     // Verify authenticated user's email belongs to the authorized domain
     try {
@@ -177,6 +234,13 @@ export class GoogleTasksClient {
     return { email: this.userEmail };
   }
 
+  /**
+   * Attempts to renew the Google OAuth access token without showing account chooser/consent.
+   */
+  async refreshTokenSilently() {
+    return this.signIn({ prompt: '', loginHint: this.userEmail || '' });
+  }
+
   signOut() {
     const token = this.accessToken;
     this.clearSession();
@@ -206,8 +270,9 @@ export class GoogleTasksClient {
     });
 
     if (res.status === 401) {
-      this.clearSession();
-      const err = new Error('Google access token expired. Please click Reconnect.');
+      // Clear only the expired token — preserve connected mode & email for silent renewal
+      this.clearAccessTokenOnly();
+      const err = new Error('Google access token expired. Click Sync to refresh.');
       err.code = 'AUTH_EXPIRED';
       throw err;
     }

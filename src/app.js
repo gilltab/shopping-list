@@ -18,7 +18,8 @@ const googleClient = new GoogleTasksClient();
 const demoStore = new DemoOrchardStore();
 
 const state = {
-  mode: googleClient.isSignedIn() ? 'google' : 'demo', // 'demo' | 'google'
+  mode: googleClient.isConnectedPreference() ? 'google' : 'demo', // 'demo' | 'google'
+  needsSessionRefresh: false,
   viewMode: '3d', // '3d' | '2d'
   lists: [],
   tasks: [],
@@ -149,18 +150,58 @@ function showToast(message, type = 'info') {
 }
 
 /* ==========================================================================
-   Data Loading & Sync
+   Data Loading & Persistent Sync
    ========================================================================== */
-async function loadOrchard({ silent = false } = {}) {
-  state.loading = true;
+async function ensureLiveGoogleSession({ interactive = true } = {}) {
+  if (googleClient.isSignedIn()) {
+    state.needsSessionRefresh = false;
+    return true;
+  }
+  try {
+    await googleClient.refreshTokenSilently();
+    state.needsSessionRefresh = false;
+    return true;
+  } catch (err) {
+    if (interactive) {
+      // Fallback to account chooser only if silent renewal failed during an explicit user action
+      await googleClient.signIn({ prompt: 'select_account' });
+      state.needsSessionRefresh = false;
+      return true;
+    }
+    state.needsSessionRefresh = true;
+    return false;
+  }
+}
+
+async function loadOrchard({ silent = false, interactiveAuth = false } = {}) {
+  state.loading = !silent;
   if (el.btnSync) el.btnSync.classList.add('spinning');
-  if (!silent) renderOrchardGrid();
+
+  // If connected to Google, immediately display cached real orchard so reopening never flickers or falls back to Demo
+  if (state.mode === 'google') {
+    const cached = googleClient.getCachedData();
+    if (cached && state.tasks.length === 0) {
+      state.lists = cached.lists;
+      state.tasks = cached.tasks;
+      state.loading = false;
+      renderAll();
+    }
+  } else if (!silent) {
+    renderOrchardGrid();
+  }
 
   try {
     if (state.mode === 'google') {
+      const hasToken = await ensureLiveGoogleSession({ interactive: interactiveAuth });
+      if (!hasToken) {
+        // Stay in connected Google mode showing saved orchard until user clicks Sync
+        return;
+      }
       const { lists, tasks } = await googleClient.fetchAllListsAndTasks();
       state.lists = lists;
       state.tasks = tasks;
+      state.needsSessionRefresh = false;
+      googleClient.saveCachedData({ lists, tasks });
     } else {
       const { lists, tasks } = demoStore.getAll();
       state.lists = lists;
@@ -176,11 +217,9 @@ async function loadOrchard({ silent = false } = {}) {
     }
   } catch (err) {
     if (err.code === 'AUTH_EXPIRED') {
-      state.mode = 'demo';
-      const { lists, tasks } = demoStore.getAll();
-      state.lists = lists;
-      state.tasks = tasks;
-      showToast('Google session expired — reconnect to resume live sync.', 'error');
+      // Stay in Google mode — never drop user back into Demo Orchard unexpectedly!
+      state.needsSessionRefresh = true;
+      showToast('Google token expired — click Resume Sync to refresh.', 'error');
     } else {
       showToast(err.message || 'Could not load tasks.', 'error');
     }
@@ -373,7 +412,8 @@ async function toggleFullscreen() {
 }
 
 function renderConnectionUI() {
-  const isGoogle = state.mode === 'google' && googleClient.isSignedIn();
+  const isGoogle = state.mode === 'google';
+  const isLive = isGoogle && googleClient.isSignedIn() && !state.needsSessionRefresh;
   const domainTag = `@${CONFIG.ALLOWED_DOMAIN}`;
   const signedEmail = googleClient.userEmail || domainTag;
   const isMismatch =
@@ -385,8 +425,10 @@ function renderConnectionUI() {
   el.connectionDot.className = 'status-dot';
 
   if (isGoogle) {
-    el.connectionDot.classList.add(isMismatch ? 'warn' : 'connected');
-    el.connectionLabel.textContent = `Google Tasks · ${signedEmail}`;
+    el.connectionDot.classList.add(isMismatch || !isLive ? 'warn' : 'connected');
+    el.connectionLabel.textContent = isLive
+      ? `Google Tasks · ${signedEmail}`
+      : `Google Tasks (Paused) · ${signedEmail}`;
   } else {
     el.connectionLabel.textContent = 'Demo Orchard · Connect Google';
   }
@@ -407,6 +449,21 @@ function renderConnectionUI() {
     document
       .getElementById('btnBannerSwitchAccount')
       ?.addEventListener('click', () => openConnectModal());
+  } else if (isGoogle && state.needsSessionRefresh) {
+    el.modeBanner.hidden = false;
+    el.modeBanner.className = 'notice-banner';
+    el.modeBanner.innerHTML = `
+      <span>
+        <strong>Connected as ${escapeHtml(signedEmail)}</strong> — showing your saved orchard.
+        Click once to refresh your Google Tasks sync token.
+      </span>
+      <button type="button" class="btn btn-small btn-primary" id="btnBannerResumeSync">
+        Resume Live Sync
+      </button>
+    `;
+    document.getElementById('btnBannerResumeSync')?.addEventListener('click', () => {
+      loadOrchard({ silent: true, interactiveAuth: true });
+    });
   } else if (!isGoogle) {
     const hasClientId = Boolean(googleClient.getClientId());
     el.modeBanner.hidden = false;
@@ -727,12 +784,14 @@ async function toggleHarvestTask(task) {
   const nextStatus = task.status === 'completed' ? 'needsAction' : 'completed';
   try {
     if (state.mode === 'google') {
+      await ensureLiveGoogleSession({ interactive: true });
       const updated = await googleClient.updateTask(task.listId, task.id, {
         status: nextStatus,
       });
       updated.listTitle = task.listTitle;
       const idx = state.tasks.findIndex((t) => t.id === task.id);
       if (idx !== -1) state.tasks[idx] = updated;
+      googleClient.saveCachedData({ lists: state.lists, tasks: state.tasks });
     } else {
       const updated = demoStore.updateTask(task.listId, task.id, { status: nextStatus });
       const idx = state.tasks.findIndex((t) => t.id === task.id);
@@ -764,6 +823,9 @@ async function saveTaskFromModal(e) {
 
   el.btnSaveTask.disabled = true;
   try {
+    if (state.mode === 'google') {
+      await ensureLiveGoogleSession({ interactive: true });
+    }
     if (editing) {
       const updates = { title, notes, due, dueTime };
       if (state.mode === 'google') {
@@ -785,6 +847,7 @@ async function saveTaskFromModal(e) {
           const idx = state.tasks.findIndex((t) => t.id === editing.id);
           if (idx !== -1) state.tasks[idx] = updated;
         }
+        googleClient.saveCachedData({ lists: state.lists, tasks: state.tasks });
       } else {
         const updated = demoStore.updateTask(editing.listId, editing.id, { ...updates, listId });
         const idx = state.tasks.findIndex((t) => t.id === editing.id);
@@ -802,6 +865,9 @@ async function saveTaskFromModal(e) {
         created = demoStore.createTask(listObj.id, { title, notes, due, dueTime });
       }
       state.tasks.unshift(created);
+      if (state.mode === 'google') {
+        googleClient.saveCachedData({ lists: state.lists, tasks: state.tasks });
+      }
       showToast(`🌱 Planted "${title}" in ${listObj.title}!`);
       closeModal('taskModalBackdrop');
       renderAll();
@@ -828,11 +894,15 @@ async function deleteEditingTask() {
 
   try {
     if (state.mode === 'google') {
+      await ensureLiveGoogleSession({ interactive: true });
       await googleClient.deleteTask(editing.listId, editing.id);
     } else {
       demoStore.deleteTask(editing.listId, editing.id);
     }
     state.tasks = state.tasks.filter((t) => t.id !== editing.id);
+    if (state.mode === 'google') {
+      googleClient.saveCachedData({ lists: state.lists, tasks: state.tasks });
+    }
     closeModal('taskModalBackdrop');
     showToast(`Uprooted "${editing.title}".`);
     renderAll();
@@ -923,7 +993,7 @@ function openConnectModal() {
       : 'https://gilltab.github.io';
   el.currentOriginCode.textContent = origin;
 
-  const isGoogle = state.mode === 'google' && googleClient.isSignedIn();
+  const isGoogle = state.mode === 'google';
   const domainTag = `@${CONFIG.ALLOWED_DOMAIN}`;
   el.btnGoogleSignOut.hidden = !isGoogle;
   el.btnResetDemo.hidden = isGoogle;
@@ -952,6 +1022,7 @@ async function handleDirectGoogleSignIn() {
       prompt: 'select_account',
     });
     state.mode = 'google';
+    state.needsSessionRefresh = false;
     showToast(`Connected to Google Tasks (${email || `@${CONFIG.ALLOWED_DOMAIN}`})!`);
     await loadOrchard();
   } catch (err) {
@@ -982,6 +1053,7 @@ async function handleGoogleSignIn() {
       prompt: 'select_account',
     });
     state.mode = 'google';
+    state.needsSessionRefresh = false;
     closeModal('connectModalBackdrop');
     showToast(`Connected to Google Tasks (${email || domainTag})!`);
     await loadOrchard();
@@ -1090,7 +1162,7 @@ function bindEvents() {
   el.btnPlantTask.addEventListener('click', () => openTaskModal(null));
   el.btnConnection.addEventListener('click', () => openConnectModal());
   el.btnFieldGuide.addEventListener('click', () => openFieldGuideModal());
-  el.btnSync.addEventListener('click', () => loadOrchard({ silent: true }));
+  el.btnSync.addEventListener('click', () => loadOrchard({ silent: true, interactiveAuth: true }));
 
   el.searchInput.addEventListener('input', (e) => {
     state.searchQuery = e.target.value;
@@ -1186,6 +1258,7 @@ function bindEvents() {
   el.btnGoogleSignOut.addEventListener('click', () => {
     googleClient.signOut();
     state.mode = 'demo';
+    state.needsSessionRefresh = false;
     closeModal('connectModalBackdrop');
     showToast('Disconnected from Google Tasks — switched to Demo Orchard.');
     loadOrchard();
@@ -1246,10 +1319,29 @@ function bindEvents() {
 bindEvents();
 updateClockDisplay();
 setInterval(updateClockDisplay, 1000);
+let backgroundRefreshInFlight = false;
 setInterval(() => {
-  // Keep time-of-day deadlines & live sky fresh every 30 seconds
+  // Keep time-of-day deadlines, live sky, and long-running Google session fresh
   if (state.skyMode === 'live' && farm3d.ready) {
     farm3d.setSkyMode('live');
+  }
+  if (
+    state.mode === 'google' &&
+    !state.needsSessionRefresh &&
+    !backgroundRefreshInFlight &&
+    googleClient.isSignedIn() &&
+    googleClient.isExpiringSoon()
+  ) {
+    backgroundRefreshInFlight = true;
+    googleClient
+      .refreshTokenSilently()
+      .catch(() => {
+        state.needsSessionRefresh = true;
+        renderConnectionUI();
+      })
+      .finally(() => {
+        backgroundRefreshInFlight = false;
+      });
   }
   renderHealthStrip();
   renderOrchard();
